@@ -125,7 +125,7 @@ export function reserveOrder(input: {
 export function reopenPayment(id: string) {
   return transaction(async client => {
     const current = await orderForUpdate(id, client);
-    if (!current || current.fulfillment_status === "canceled" || !["failed", "canceled"].includes(current.status)) return null;
+    if (!current || current.fulfillment_status === "canceled" || current.status !== "failed") return null;
     for (const line of current.quote.items) {
       const result = await client.query(
         "UPDATE offers SET reserved=reserved+$1 WHERE id=$2 AND active=1 AND archived=0 AND stock-reserved >= $1",
@@ -175,8 +175,10 @@ export function settle(id: string, status: Status, note: string, reference: stri
     if (status === "paid" || status === "canceled" || status === "failed") {
       await releaseReservation(client, current, status === "paid");
     }
+    const fulfillment = status === "canceled" ? "canceled" : current.fulfillment_status;
     const { rows:[updated] } = await client.query<OrderRow>(
-      "UPDATE orders SET status=$1,message=$2,reference=$3 WHERE id=$4 RETURNING *",[status,note,reference,id]);
+      "UPDATE orders SET status=$1,message=$2,reference=$3,fulfillment_status=$4 WHERE id=$5 RETURNING *",
+      [status,note,reference,fulfillment,id]);
     return readOrder(updated);
   });
 }

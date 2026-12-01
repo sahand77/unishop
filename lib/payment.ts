@@ -126,7 +126,7 @@ export async function verify(item: Order, returnedStatus?: string) {
   if (!item.authority || !["review","pending"].includes(item.status)) return (await order(item.id))!;
   if (item.mode === "simulator") {
     if (returnedStatus === "OK") return finish("paid","پرداخت شبیه‌سازی شد.",`TEST-${item.id.slice(0,8)}`);
-    if (returnedStatus === "NOK") return finish("canceled","پرداخت شبیه‌سازی‌شده لغو شد.");
+    if (returnedStatus === "NOK") return finish("canceled","سفارش پس از لغو پرداخت شبیه‌سازی‌شده لغو شد.");
     return finish("review","در انتظار انتخاب نتیجه در درگاه شبیه‌ساز.");
   }
   try {
@@ -135,7 +135,7 @@ export async function verify(item: Order, returnedStatus?: string) {
       return finish("paid","پرداخت تأیید شد.",result.ref_id == null ? null : String(result.ref_id));
     }
     if (result.code === -51 && returnedStatus === "NOK") {
-      return finish("canceled",`پرداخت ناموفق بود. کد ${result.code}`);
+      return finish("canceled","سفارش پس از لغو پرداخت لغو شد.");
     }
     return finish("review",`تأیید قطعی دریافت نشد. کد ${result.code}`);
   } catch {
@@ -143,10 +143,10 @@ export async function verify(item: Order, returnedStatus?: string) {
   }
 }
 export async function resumePayment(item: Order) {
-  if (item.status === "paid" || item.fulfillment_status === "canceled") return item;
-  const checked = ["failed", "canceled"].includes(item.status) ? item
+  if (item.status === "paid" || item.status === "canceled" || item.fulfillment_status === "canceled") return item;
+  const checked = item.status === "failed" ? item
     : item.authority ? await verify(item) : await recheck(item);
-  if (checked.status === "failed" || checked.status === "canceled") {
+  if (checked.status === "failed") {
     const reopened = await reopenPayment(checked.id);
     return reopened ? initiate(reopened) : (await order(checked.id))!;
   }

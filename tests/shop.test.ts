@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { categories, product, productPage, saveCategory, saveProduct } from "../lib/catalog";
 import { categoryOptions, categoryPath, categoryTree } from "../lib/category-tree";
-import { cancelOrder, cartAvailability, order, quote, reserveOrder } from "../lib/checkout";
+import { cancelOrder, cartAvailability, order, quote, reserveOrder, settle } from "../lib/checkout";
 import { Pool } from "pg";
 import { addresses, customerOrders } from "../lib/profile";
 import { db, closeDb } from "../lib/db";
@@ -405,9 +405,19 @@ test("قطع ارتباط درگاه و آزاد کردن موجودی پس از
   assert.equal(pending.authority,"sample-authority");
   assert.equal((await verify(pending,"OK")).status,"review");
   assert.equal((await product(a.id))!.offers[0].reserved,1);
-  assert.equal((await verify((await order(reserved.id))!,"NOK")).status,"canceled");
+  const canceled = await verify((await order(reserved.id))!,"NOK");
+  assert.equal(canceled.status,"canceled");
+  assert.equal(canceled.fulfillment_status,"canceled");
+  assert.equal((await resumePayment(canceled)).authority,pending.authority);
+  assert.equal((await verify(pending,"OK")).status,"canceled");
   assert.equal((await product(a.id))!.offers[0].reserved,0);
   assert.equal((await product(a.id))!.offers[0].stock,1);
+
+  await db().query("UPDATE orders SET fulfillment_status='awaiting_confirmation' WHERE id=$1",[reserved.id]);
+  await db().query("DELETE FROM schema_migrations WHERE version=14");
+  await migrate();
+  assert.equal((await order(reserved.id))!.fulfillment_status,"canceled");
+  assert.equal((await product(a.id))!.offers[0].reserved,0);
 });
 
 test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ اولیه تأیید می‌شود", async (context) => {
@@ -490,13 +500,13 @@ test("سفارش و آدرس فقط برای حساب مالک نمایش داد
   await assert.rejects(() => reserveOrder({ ...input, customerId: recipient }));
 });
 
-test("پرداخت مجدد سفارش لغوشده و بازگشت دیرهنگام پرداخت قبلی", async () => {
+test("پرداخت مجدد پس از خطای پرداخت و بازگشت دیرهنگام پرداخت قبلی", async () => {
   const a = await inventory();
   const shown = await quote(a.lines, customer.province);
   const placed = await reserveOrder({ lines: a.lines, customer, shown, attempt: randomUUID(), mode: "simulator" });
   const first = await initiate(placed.order!);
-  const canceled = await verify(first, "NOK");
-  await Promise.all([resumePayment(canceled), resumePayment(canceled)]);
+  const failed = await settle(first.id, "failed", "پرداخت تکمیل نشد.", null, first);
+  await Promise.all([resumePayment(failed), resumePayment(failed)]);
   const next = (await order(first.id))!;
   assert.ok(next.authority);
   assert.notEqual(next.authority, first.authority);

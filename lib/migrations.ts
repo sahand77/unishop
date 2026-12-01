@@ -109,5 +109,10 @@ export async function migrate() {
       ALTER TABLE offers ADD COLUMN sale_price INTEGER CHECK (sale_price > 0 AND sale_price < price);
       INSERT INTO schema_migrations VALUES (13);
     `);
+    if (!versions.has(14)) await client.query(`
+      UPDATE orders SET fulfillment_status='canceled'
+        WHERE status='canceled' AND fulfillment_status='awaiting_confirmation';
+      INSERT INTO schema_migrations VALUES (14);
+    `);
   });
 }
