@@ -9,7 +9,11 @@ export async function addresses(customerId: string) {
 }
 
 export async function customerOrders(customerId: string) {
-  const result = await db().query<{ id: string; quote: Quote; status: Status; fulfillment_status: FulfillmentStatus; created: string; tracking_code: string | null }>(
-    "SELECT id,quote::jsonb,status,fulfillment_status,created,tracking_code FROM orders WHERE customer_id=$1 ORDER BY created DESC", [customerId]);
+  const result = await db().query<{
+    id: string; recipient: Customer; quote: Quote; status: Status;
+    fulfillment_status: FulfillmentStatus; created: string; tracking_code: string | null;
+  }>(
+    `SELECT id,customer::jsonb AS recipient,quote::jsonb,status,fulfillment_status,created,tracking_code
+      FROM orders WHERE customer_id=$1 ORDER BY created DESC`, [customerId]);
   return result.rows;
 }

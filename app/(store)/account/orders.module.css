@@ -1,0 +1,238 @@
+.account {
+  max-inline-size: 900px;
+}
+
+.orders {
+  display: grid;
+  gap: 14px;
+  margin-block: 10px;
+  min-inline-size: 0;
+}
+
+.sectionHeader, .summaryTop, .orderFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.sectionHeader > span, .orderDate, .itemInfo span, .quantity, .tracking span, .shippingAddress p:last-child {
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.order, .empty {
+  --order-padding: clamp(12px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--surface);
+}
+
+.order {
+  border: 2px solid color-mix(in srgb, var(--line) 55%, var(--muted));
+}
+
+.orderHeader {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  background: color-mix(in srgb, var(--line) 28%, var(--surface));
+  border-radius: 15px;
+  padding: 14px var(--order-padding);
+  padding-inline-end: calc(var(--order-padding) + 32px);
+}
+
+.orderHeader::-webkit-details-marker {
+  display: none;
+}
+
+.orderHeader:hover {
+  background: color-mix(in srgb, var(--line) 55%, var(--surface));
+}
+
+.order[open] > .orderHeader {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  border-block-end: 1px solid var(--line);
+}
+
+.summaryMeta, .preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.orderDate {
+  display: block;
+}
+
+.chevron {
+  position: absolute;
+  inset-block-start: 25px;
+  inset-inline-end: var(--order-padding);
+  color: var(--primary);
+}
+
+.order[open] .chevron {
+  rotate: 180deg;
+}
+
+.order[open] .preview {
+  display: none;
+}
+
+.preview .thumbnail, .moreItems {
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.preview .thumbnail > svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.moreItems {
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.orderIdentity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.orderIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 42px;
+  block-size: 42px;
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--primary);
+}
+
+.orderHeader .status, .orderFooter .status {
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: normal;
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--order-padding);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-block: 12px;
+}
+
+.item + .item {
+  border-block-start: 1px solid var(--line);
+}
+
+.thumbnail {
+  inline-size: 52px;
+  block-size: 52px;
+  border-radius: 9px;
+  background: var(--page);
+  overflow: hidden;
+}
+
+.thumbnail > * {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.thumbnail svg {
+  inline-size: 20px;
+}
+
+.itemInfo, .tracking {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.quantity {
+  white-space: nowrap;
+}
+
+.orderFooter, .shippingAddress, .paymentActions {
+  border-block-start: 1px solid var(--line);
+  padding: 12px var(--order-padding);
+}
+
+.orderFooter {
+  justify-content: start;
+  gap: 10px clamp(14px, 4vw, 40px);
+}
+
+.orderFooter:empty {
+  display: none;
+}
+
+.shippingAddress {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.shippingAddress > svg {
+  flex: none;
+  margin-block-start: 3px;
+  color: var(--primary);
+}
+
+.payment {
+  margin-inline-start: auto;
+}
+
+.paymentActions form {
+  gap: 0;
+}
+
+.paymentActions span[role="status"]:not(:empty) {
+  margin-block-start: 10px;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 28px var(--order-padding);
+  text-align: center;
+}
+
+.empty > svg {
+  color: var(--primary);
+}
+
+@media (max-width: 480px) {
+  .payment {
+    margin-inline-start: 0;
+  }
+
+  .orderFooter {
+    align-items: start;
+  }
+}

@@ -2,6 +2,7 @@ import { CustomerPayment } from "@/components/customer-payment";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClearPaidCart } from "@/components/store-interactions";
+import { OrderDate } from "@/components/order-date";
 import { order } from "@/lib/checkout";
 import { money,customerPaymentLabels,fulfillmentLabels } from "@/lib/shared";
 
@@ -18,6 +19,7 @@ export default async function Receipt({ params,searchParams }: {
     <p>{fulfillmentLabels[item.fulfillment_status]}{item.tracking_code && <> · کد رهگیری <bdi>{item.tracking_code}</bdi></>}</p>
     {item.message && <p>{item.message}</p>}
     <p>شمارهٔ سفارش <bdi>{item.id.slice(0,8)}</bdi></p>
+    <p>تاریخ ثبت سفارش <OrderDate created={item.created}/></p>
     {item.quote.discount && <p>تخفیف <bdi>{item.quote.discount.code}</bdi> · {money(item.quote.discount.amount)}</p>}
     <p>مبلغ پرداخت {money(item.quote.total)}</p>
     {item.reference && <p>شمارهٔ پیگیری <bdi>{item.reference}</bdi></p>}

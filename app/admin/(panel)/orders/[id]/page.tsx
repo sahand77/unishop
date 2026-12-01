@@ -6,6 +6,7 @@ import { canCancelOrder, order } from "@/lib/checkout";
 import { fa, fulfillmentLabels, money, paymentLabels } from "@/lib/shared";
 import { requireAdmin } from "@/lib/auth";
 import { PendingSubmitButton } from "@/components/pending-button";
+import { OrderDate } from "@/components/order-date";
 
 export default async function OrderDetail({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ fulfillment?: string }>;
@@ -18,6 +19,7 @@ export default async function OrderDetail({ params, searchParams }: {
   const shipped = item.fulfillment_status === "shipped";
   return <div className="flow"><nav className="breadcrumbs" aria-label="مسیر صفحه"><Link href="/admin/orders">سفارش‌ها</Link><span>جزئیات</span></nav>
     <header className="section-head"><h1>سفارش <bdi>{item.id.slice(0,8)}</bdi></h1><span className={`badge ${item.fulfillment_status}`}>{fulfillmentLabels[item.fulfillment_status]}</span></header>
+    <p>تاریخ ثبت سفارش <OrderDate created={item.created}/></p>
     {feedback === "sms_failed" && <p role="alert">وضعیت سفارش ثبت شد، اما ارسال پیامک موفق نبود.</p>}
     {feedback === "cancellation_unavailable" && <p role="alert">لغو سفارش در وضعیت فعلی امکان‌پذیر نیست.</p>}
     {feedback === "invalid_tracking" && <p role="alert">{shipped ? "کد رهگیری باید بین ۱ تا ۸۰ نویسه باشد." : "کد رهگیری باید بین ۱ تا ۲۵ نویسه باشد."}</p>}

@@ -401,15 +401,17 @@ test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ 
 
 test("سفارش و آدرس فقط برای حساب مالک نمایش داده می‌شوند", async () => {
   const buyer = randomUUID(), recipient = randomUUID();
+  const savedRecipient = { ...customer, address: "آدرس ذخیره‌شدهٔ دیگر" };
   await db().query("INSERT INTO customers(id,mobile) VALUES ($1,$2),($3,$4)", [buyer,"09122222222",recipient,customer.mobile]);
-  await db().query("INSERT INTO customer_addresses(id,customer_id,recipient) VALUES ($1,$2,$3)", [randomUUID(),buyer,customer]);
+  await db().query("INSERT INTO customer_addresses(id,customer_id,recipient) VALUES ($1,$2,$3)", [randomUUID(),buyer,savedRecipient]);
   const { lines } = await inventory(2);
   const input = { lines, customer, shown: await quote(lines,customer.province), attempt: randomUUID(), mode: "sandbox" as const };
   const placed = await reserveOrder({ ...input, customerId: buyer });
   await reserveOrder({ ...input, attempt: randomUUID() });
-  assert.deepEqual((await customerOrders(buyer)).map(o => o.id), [placed.order!.id]);
+  assert.deepEqual((await customerOrders(buyer)).map(({id, recipient}) => ({id, recipient})),
+    [{id: placed.order!.id, recipient: customer}]);
   assert.deepEqual(await customerOrders(recipient), []);
-  assert.deepEqual((await addresses(buyer))[0].recipient, customer);
+  assert.deepEqual((await addresses(buyer))[0].recipient, savedRecipient);
   assert.deepEqual(await addresses(recipient), []);
   await assert.rejects(() => reserveOrder({ ...input, customerId: recipient }));
 });
