@@ -7,6 +7,8 @@ import { AddressForm } from "@/components/address-form";
 import { PendingSubmitButton } from "@/components/pending-button";
 import { money, customerPaymentLabels, fa, fulfillmentLabels } from "@/lib/shared";
 
+export const metadata = { referrer: "strict-origin" } as const;
+
 export default async function AccountPage({searchParams}: {searchParams: Promise<{error?: string}>}) {
   const customer = await currentCustomer();
   if (!customer) redirect("/login");

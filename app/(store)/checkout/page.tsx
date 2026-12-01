@@ -3,6 +3,9 @@ import { CheckoutScreen } from "@/components/store-interactions";
 
 import { currentCustomer } from "@/lib/customer-auth";
 import { addresses } from "@/lib/profile";
+
+export const metadata = { referrer: "strict-origin" } as const;
+
 export default async function CheckoutPage() {
   const customer = await currentCustomer();
   const saved = customer ? await addresses(customer.id) : [];

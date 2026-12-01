@@ -37,7 +37,7 @@ export const receiptPath = (item: Order) => `/orders/${item.id}?token=${item.sec
 export function gatewayLink(item: Order) {
   if (!item.authority) return receiptPath(item);
   if (item.mode === "simulator") return `/payment/simulator/${item.id}?token=${item.secret}`;
-  const gateway = item.mode === "sandbox" ? sandbox : "https://www.zarinpal.com";
+  const gateway = item.mode === "sandbox" ? sandbox : "https://payment.zarinpal.com";
   return `${gateway}/pg/StartPay/${encodeURIComponent(item.authority)}`;
 }
 

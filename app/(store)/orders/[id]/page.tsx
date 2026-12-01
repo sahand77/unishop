@@ -5,6 +5,8 @@ import { ClearPaidCart } from "@/components/store-interactions";
 import { order } from "@/lib/checkout";
 import { money,customerPaymentLabels,fulfillmentLabels } from "@/lib/shared";
 
+export const metadata = { referrer: "strict-origin" } as const;
+
 export default async function Receipt({ params,searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ token?: string }>;
 }) {
