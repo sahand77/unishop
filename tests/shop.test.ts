@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { categories, product, productPage, saveCategory, saveProduct } from "../lib/catalog";
 import { categoryOptions, categoryPath, categoryTree } from "../lib/category-tree";
@@ -40,6 +43,40 @@ const baseOffer = { price:100000,weight:150,stock:1,sku:"",image:"",active:true,
 const baseRule = { id:"",name:"ارسال معمولی",priority:100,fee:20000,provinces:[],categories:[],
   minQuantity:null,maxQuantity:null,minWeight:null,maxWeight:null,minSubtotal:null,maxSubtotal:null };
 const baseProduct = { title:"کالای آزمایشی",description:"",image:"",kind:"simple",status:"published",attributes:[] };
+
+test("عکس باسلام قبل از ذخیرهٔ کالا کپی می‌شود و در صورت خطا آدرس قبلی حفظ می‌شود", async t => {
+  const source = "https://statics.basalam.com/test/photo.png";
+  const video = "https://statics.basalam.com/test/video.mp4";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSLsAAAAASUVORK5CYII=","base64");
+  const fetchImage = t.mock.method(globalThis,"fetch",async (url: string) =>
+    url === source ? new Response(png) : new Response(null,{ status:404 }));
+  const previousDir = process.env.UNISHOP_DATA_DIR;
+  const directory = await mkdtemp(join(tmpdir(),"unishop-images-"));
+  process.env.UNISHOP_DATA_DIR = directory;
+  try {
+    const input = {
+      ...baseProduct, categoryId:"", image:source,
+      gallery:[{ kind:"image",url:source },{ kind:"video",url:video }],
+      offers:[{ ...baseOffer,id:randomUUID(),sku:randomUUID(),image:source }],
+    };
+    const id = await saveProduct(input);
+    const saved = await product(id);
+    assert.match(saved.image,/^\/uploads\/[a-f0-9]{36}\.png$/);
+    assert.equal(saved.gallery[0].url,saved.image);
+    assert.equal(saved.gallery[1].url,video);
+    assert.equal(saved.offers[0].image,saved.image);
+    assert.deepEqual(await readFile(join(directory,"uploads",saved.image.split("/").at(-1)!)),png);
+    await saveProduct({ ...input,id });
+    assert.equal(fetchImage.mock.callCount(),1);
+    await assert.rejects(() => saveProduct({ ...input,id,image:`${source}?missing` }),/کپی عکس/);
+    assert.equal((await product(id)).image,saved.image);
+  } finally {
+    if (previousDir === undefined) delete process.env.UNISHOP_DATA_DIR;
+    else process.env.UNISHOP_DATA_DIR = previousDir;
+    await rm(directory,{ recursive:true,force:true });
+  }
+});
+
 async function inventory(stock = 1, categoryId = "") {
   const offer = { ...baseOffer,id:randomUUID(),sku:randomUUID(),stock };
   const id = await saveProduct({ ...baseProduct,categoryId,offers:[offer] });

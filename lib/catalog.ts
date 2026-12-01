@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { localizeBasalamImages } from "./basalam-images";
 import { db, transaction } from "./db";
 import { basalamMediaUrl } from "./product-media";
 import { selectionKey, type Category, type Offer, type Product } from "./shared";
@@ -158,6 +159,10 @@ export async function saveProduct(input: unknown, createOnly = false) {
       throw new Error("برای هر ترکیب یک مقدار معتبر از هر ویژگی انتخاب کنید.");
     }
   }
+  const previousGallery = item.id && !item.gallery
+    ? (await db().query<{ gallery: Product["gallery"] }>("SELECT gallery FROM products WHERE id=$1",[item.id])).rows[0]?.gallery
+    : undefined;
+  const media = await localizeBasalamImages(item.image,item.gallery ?? previousGallery,offers.map(offer => offer.image));
   return transaction(async (client) => {
     const previous = item.id ? await product(item.id,false,client) : undefined;
     if (createOnly && previous) return productId;
@@ -181,22 +186,25 @@ export async function saveProduct(input: unknown, createOnly = false) {
         throw new Error("شناسهٔ ترکیب معتبر نیست.");
       }
     }
-    const media = item.gallery ?? previous?.gallery ?? [];
-    const cover = item.image || media.find((entry) => entry.kind === "image")?.url || "";
+    if (previousGallery && JSON.stringify(previousGallery) !== JSON.stringify(previous?.gallery)) {
+      throw new Error("گالری کالا تغییر کرده است. صفحه را تازه کنید.");
+    }
+    const gallery = item.gallery || previousGallery ? media.gallery : previous?.gallery ?? [];
+    const cover = media.image || gallery.find((entry) => entry.kind === "image")?.url || "";
     await client.query(`INSERT INTO products (id,title,description,category_id,kind,status,image,attributes,updated,gallery)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,
       category_id=excluded.category_id,kind=excluded.kind,status=excluded.status,image=excluded.image,
       attributes=excluded.attributes,updated=excluded.updated,gallery=excluded.gallery`,[productId,item.title,item.description,item.categoryId || null,
-      item.kind,item.status,cover,JSON.stringify(attributes),Date.now(),JSON.stringify(media)]);
+      item.kind,item.status,cover,JSON.stringify(attributes),Date.now(),JSON.stringify(gallery)]);
     await client.query("UPDATE offers SET archived=1 WHERE product_id=$1",[productId]);
-    for (const offer of offers) {
+    for (const [index,offer] of offers.entries()) {
       await client.query(`INSERT INTO offers (id,product_id,options,combination,price,sale_price,stock,weight,sku,image,active)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO UPDATE SET options=excluded.options,
         combination=excluded.combination,price=excluded.price,sale_price=excluded.sale_price,stock=excluded.stock,weight=excluded.weight,
         sku=excluded.sku,image=excluded.image,active=excluded.active,archived=0`,
         [offer.id,productId,JSON.stringify(offer.options),selectionKey(offer.options),offer.price,offer.salePrice ?? null,
-          offer.stock,offer.weight,offer.sku,offer.image,+offer.active]);
+          offer.stock,offer.weight,offer.sku,media.offerImages[index],+offer.active]);
     }
     return productId;
   });
