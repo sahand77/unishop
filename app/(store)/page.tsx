@@ -7,7 +7,7 @@ import { ProductCards } from "@/components/product-cards";
 import { ProductPagination } from "@/components/product-pagination";
 import { categories,featuredProduct,parseProductPage,productPage } from "@/lib/catalog";
 import { categoryPath } from "@/lib/category-tree";
-import { homeSeo, storeName } from "@/lib/store-settings";
+import { defaultStoreDescription, defaultStoreTitle, homeSeo, storeName } from "@/lib/store-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +18,7 @@ const loadItems = cache(async (page: number, category: string, search: string) =
   return result;
 });
 const loadCategories = cache(categories);
+const loadFeaturedProduct = cache(featuredProduct);
 
 function catalogUrl(category: string, search: string, page = 1) {
   const query = new URLSearchParams();
@@ -44,11 +45,21 @@ export async function generateMetadata(props: PageProps) {
   const alternates = { canonical: publicUrl(catalogUrl(category,search,page)) };
   if (!group) {
     if (page > 1) return { alternates };
-    const { title, description } = await homeSeo();
+    const [seo, name, featured] = await Promise.all([homeSeo(), storeName(), loadFeaturedProduct()]);
+    const title = seo.title || defaultStoreTitle(name);
+    const description = seo.description || defaultStoreDescription(name);
     return {
       alternates,
-      ...(title && { title: { absolute: title } }),
-      ...(description && { description }),
+      title: { absolute: title },
+      description,
+      openGraph: {
+        type: "website",
+        url: alternates.canonical,
+        siteName: name,
+        title,
+        description,
+        images: featured ? [{ url: publicUrl(featured.image), alt: featured.title }] : [],
+      },
     };
   }
   const { items } = await loadItems(page,category,search);
@@ -63,7 +74,7 @@ export default async function Home(props: PageProps) {
   const showIntro = !category && !search && page === 1;
   const [{ items, hasNext }, featured, name] = await Promise.all([
     loadItems(page,category,search),
-    showIntro ? featuredProduct() : undefined,
+    showIntro ? loadFeaturedProduct() : undefined,
     showIntro ? storeName() : undefined,
   ]);
   const homeUrl = publicUrl("/");
