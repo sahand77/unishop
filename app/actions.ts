@@ -14,7 +14,7 @@ import { parseEnamadEmbed } from "@/lib/enamad";
 import { saveCredential, type Integration } from "@/lib/integration-settings";
 import { gatewayLink, initiate, paymentMode, recheck, resumePayment, verify, validateGateway } from "@/lib/payment";
 import { saveRule } from "@/lib/shipping";
-import { homeSeoTitleTag, saveHomeSeoTitle, saveStoreEnamad, saveStoreFooter, saveStoreName, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
+import { homeSeoTag, saveHomeSeo, saveStoreEnamad, saveStoreFooter, saveStoreName, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
 import { customerPaymentLabels, type Quote } from "@/lib/shared";
 
 function message(error: unknown) {
@@ -48,18 +48,21 @@ export async function putStoreName(_previous: { text: string; error?: boolean },
   return { text: "نام فروشگاه ذخیره شد." };
 }
 
-export async function putHomeSeoTitle(_previous: { text: string; error?: boolean }, form: FormData) {
+export async function putHomeSeo(_previous: { text: string; error?: boolean }, form: FormData) {
   await requireAdmin();
   const title = form.get("homeSeoTitle");
-  if (typeof title !== "string") return { text: "عنوان سئو معتبر نیست.", error: true };
+  const description = form.get("homeSeoDescription");
+  if (typeof title !== "string" || typeof description !== "string") {
+    return { text: "اطلاعات سئوی صفحهٔ اصلی معتبر نیست.", error: true };
+  }
 
   try {
-    await saveHomeSeoTitle(title.trim());
+    await saveHomeSeo(title.trim(), description.trim());
   } catch {
-    return { text: "عنوان سئو ذخیره نشد. دوباره تلاش کنید.", error: true };
+    return { text: "تنظیمات سئو ذخیره نشد. دوباره تلاش کنید.", error: true };
   }
-  updateTag(homeSeoTitleTag);
-  return { text: "عنوان سئو ذخیره شد." };
+  updateTag(homeSeoTag);
+  return { text: "تنظیمات سئو ذخیره شد." };
 }
 
 export async function putStoreFooter(_previous: { text: string; error?: boolean }, form: FormData) {

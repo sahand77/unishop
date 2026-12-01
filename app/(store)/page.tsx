@@ -7,7 +7,7 @@ import { ProductCards } from "@/components/product-cards";
 import { ProductPagination } from "@/components/product-pagination";
 import { categories,featuredProduct,parseProductPage,productPage } from "@/lib/catalog";
 import { categoryPath } from "@/lib/category-tree";
-import { homeSeoTitle, storeName } from "@/lib/store-settings";
+import { homeSeo, storeName } from "@/lib/store-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +43,13 @@ export async function generateMetadata(props: PageProps) {
   if (search) return { robots: { index: false }, title: `نتایج جست‌وجوی «${search}»` };
   const alternates = { canonical: publicUrl(catalogUrl(category,search,page)) };
   if (!group) {
-    const title = page === 1 ? await homeSeoTitle() : "";
-    return title ? { alternates, title: { absolute: title } } : { alternates };
+    if (page > 1) return { alternates };
+    const { title, description } = await homeSeo();
+    return {
+      alternates,
+      ...(title && { title: { absolute: title } }),
+      ...(description && { description }),
+    };
   }
   const { items } = await loadItems(page,category,search);
   return { alternates,
@@ -77,7 +82,7 @@ export default async function Home(props: PageProps) {
     {showIntro && <section className={`hero ${featured ? "" : "hero-no-photo"}`}>
       <div className="hero-copy">
         <span className="hero-label"><span className="hero-label-dot"/><span>فروشگاه آنلاین <bdi>{name}</bdi></span></span>
-        <h1>خرید برای<br/> زندگی هر روز<span>.</span></h1>
+        <h1>خرید اینترنتی<br/> کالاهای روزمره<span>.</span></h1>
         <p>محصولات فروشگاه را ببین و گزینهٔ دلخواهت را انتخاب کن.</p>
         <Link className="button hero-button" href="/#products">دیدن محصولات <ArrowDownLeft size={18}/></Link>
       </div>

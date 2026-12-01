@@ -3,7 +3,7 @@ import { AmountInput } from "./amount-input";
 import { useActionState, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Save, Sparkles, Trash2 } from "lucide-react";
-import { previewBasalam, putCategory, putHomeSeoTitle, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreName, signIn } from "@/app/actions";
+import { previewBasalam, putCategory, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreName, signIn } from "@/app/actions";
 import { categoryOptions } from "@/lib/category-tree";
 import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
@@ -36,15 +36,21 @@ export function StoreNameForm({ name }: { name: string }) {
   </form>;
 }
 
-export function HomeSeoTitleForm({ title, defaultTitle }: { title: string; defaultTitle: string }) {
-  const [feedback, action] = useActionState(putHomeSeoTitle, { text: "" });
+export function HomeSeoForm({ title, description, defaultTitle, defaultDescription }: {
+  title: string; description: string; defaultTitle: string; defaultDescription: string;
+}) {
+  const [feedback, action] = useActionState(putHomeSeo, { text: "" });
   return <form action={action} className="flow">
     <label>عنوان سئوی صفحهٔ اصلی
       <input key={title} name="homeSeoTitle" dir="auto" defaultValue={title} placeholder={defaultTitle}
-        aria-describedby="home-seo-title-help"/>
+        aria-describedby="home-seo-help"/>
     </label>
-    <p id="home-seo-title-help">عنوان کامل را وارد کنید. برای استفاده از عنوان پیش‌فرض «{defaultTitle}»، فیلد را خالی ذخیره کنید.</p>
-    <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ عنوان سئو</PendingSubmitButton>
+    <label>توضیحات متای صفحهٔ اصلی
+      <textarea key={description} name="homeSeoDescription" dir="auto" rows={3}
+        defaultValue={description} placeholder={defaultDescription} aria-describedby="home-seo-help"/>
+    </label>
+    <p id="home-seo-help">عنوان کامل و توضیحات کوتاهی دربارهٔ کالاهای فروشگاه بنویسید. برای استفاده از متن پیش‌فرض هر فیلد، آن را خالی ذخیره کنید.</p>
+    <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تنظیمات سئو</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
   </form>;

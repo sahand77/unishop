@@ -11,6 +11,10 @@ export function defaultStoreTitle(name: string) {
   return `${name} | فروشگاه آنلاین`;
 }
 
+export function defaultStoreDescription(name: string) {
+  return `فروشگاه آنلاین ${name} برای خرید کالاهای روزمره`;
+}
+
 export async function readStoreName() {
   const { rows: [setting] } = await db().query<{ value: string }>(
     "SELECT value FROM store_settings WHERE key = 'store_name'",
@@ -27,22 +31,26 @@ export async function saveStoreName(name: string) {
   `, [name]);
 }
 
-export const homeSeoTitleTag = "home-seo-title";
+export const homeSeoTag = "home-seo";
 
-async function readHomeSeoTitle() {
-  const { rows: [setting] } = await db().query<{ value: string }>(
-    "SELECT value FROM store_settings WHERE key = 'home_seo_title'",
+async function readHomeSeo() {
+  const { rows } = await db().query<{ key: string; value: string }>(
+    "SELECT key, value FROM store_settings WHERE key IN ('home_seo_title', 'home_seo_description')",
   );
-  return setting?.value ?? "";
+  const settings = new Map(rows.map(({ key, value }) => [key, value]));
+  return {
+    title: settings.get("home_seo_title") ?? "",
+    description: settings.get("home_seo_description") ?? "",
+  };
 }
 
-export const homeSeoTitle = cache(unstable_cache(readHomeSeoTitle, [homeSeoTitleTag], { tags: [homeSeoTitleTag] }));
+export const homeSeo = cache(unstable_cache(readHomeSeo, [homeSeoTag], { tags: [homeSeoTag] }));
 
-export async function saveHomeSeoTitle(title: string) {
+export async function saveHomeSeo(title: string, description: string) {
   await db().query(`
-    INSERT INTO store_settings (key, value) VALUES ('home_seo_title', $1)
+    INSERT INTO store_settings (key, value) VALUES ('home_seo_title', $1), ('home_seo_description', $2)
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-  `, [title]);
+  `, [title, description]);
 }
 
 export const storeFooterTag = "store-footer";
