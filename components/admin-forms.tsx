@@ -3,7 +3,7 @@ import { AmountInput } from "./amount-input";
 import { useActionState, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Save, Sparkles, Trash2 } from "lucide-react";
-import { previewBasalam, putCategory, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreName, signIn } from "@/app/actions";
+import { previewBasalam, putCategory, putHomeSeoTitle, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreName, signIn } from "@/app/actions";
 import { categoryOptions } from "@/lib/category-tree";
 import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
@@ -31,6 +31,20 @@ export function StoreNameForm({ name }: { name: string }) {
   return <form action={action} className="flow">
     <label>نام فروشگاه<input key={name} name="name" dir="auto" required maxLength={60} defaultValue={name}/></label>
     <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تغییرات</PendingSubmitButton>
+    {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
+      role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+  </form>;
+}
+
+export function HomeSeoTitleForm({ title, defaultTitle }: { title: string; defaultTitle: string }) {
+  const [feedback, action] = useActionState(putHomeSeoTitle, { text: "" });
+  return <form action={action} className="flow">
+    <label>عنوان سئوی صفحهٔ اصلی
+      <input key={title} name="homeSeoTitle" dir="auto" defaultValue={title} placeholder={defaultTitle}
+        aria-describedby="home-seo-title-help"/>
+    </label>
+    <p id="home-seo-title-help">عنوان کامل را وارد کنید. برای استفاده از عنوان پیش‌فرض «{defaultTitle}»، فیلد را خالی ذخیره کنید.</p>
+    <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ عنوان سئو</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
   </form>;

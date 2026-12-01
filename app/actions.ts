@@ -14,7 +14,7 @@ import { parseEnamadEmbed } from "@/lib/enamad";
 import { saveCredential, type Integration } from "@/lib/integration-settings";
 import { gatewayLink, initiate, paymentMode, recheck, resumePayment, verify, validateGateway } from "@/lib/payment";
 import { saveRule } from "@/lib/shipping";
-import { saveStoreEnamad, saveStoreFooter, saveStoreName, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
+import { homeSeoTitleTag, saveHomeSeoTitle, saveStoreEnamad, saveStoreFooter, saveStoreName, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
 import { customerPaymentLabels, type Quote } from "@/lib/shared";
 
 function message(error: unknown) {
@@ -46,6 +46,20 @@ export async function putStoreName(_previous: { text: string; error?: boolean },
   }
   updateTag(storeNameTag);
   return { text: "نام فروشگاه ذخیره شد." };
+}
+
+export async function putHomeSeoTitle(_previous: { text: string; error?: boolean }, form: FormData) {
+  await requireAdmin();
+  const title = form.get("homeSeoTitle");
+  if (typeof title !== "string") return { text: "عنوان سئو معتبر نیست.", error: true };
+
+  try {
+    await saveHomeSeoTitle(title.trim());
+  } catch {
+    return { text: "عنوان سئو ذخیره نشد. دوباره تلاش کنید.", error: true };
+  }
+  updateTag(homeSeoTitleTag);
+  return { text: "عنوان سئو ذخیره شد." };
 }
 
 export async function putStoreFooter(_previous: { text: string; error?: boolean }, form: FormData) {

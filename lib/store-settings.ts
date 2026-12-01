@@ -7,6 +7,10 @@ import { db } from "./db";
 export const defaultStoreName = "یونی‌شاپ";
 export const storeNameTag = "store-name";
 
+export function defaultStoreTitle(name: string) {
+  return `${name} | فروشگاه آنلاین`;
+}
+
 export async function readStoreName() {
   const { rows: [setting] } = await db().query<{ value: string }>(
     "SELECT value FROM store_settings WHERE key = 'store_name'",
@@ -21,6 +25,24 @@ export async function saveStoreName(name: string) {
     INSERT INTO store_settings (key, value) VALUES ('store_name', $1)
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
   `, [name]);
+}
+
+export const homeSeoTitleTag = "home-seo-title";
+
+async function readHomeSeoTitle() {
+  const { rows: [setting] } = await db().query<{ value: string }>(
+    "SELECT value FROM store_settings WHERE key = 'home_seo_title'",
+  );
+  return setting?.value ?? "";
+}
+
+export const homeSeoTitle = cache(unstable_cache(readHomeSeoTitle, [homeSeoTitleTag], { tags: [homeSeoTitleTag] }));
+
+export async function saveHomeSeoTitle(title: string) {
+  await db().query(`
+    INSERT INTO store_settings (key, value) VALUES ('home_seo_title', $1)
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+  `, [title]);
 }
 
 export const storeFooterTag = "store-footer";

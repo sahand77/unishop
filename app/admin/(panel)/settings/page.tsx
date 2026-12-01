@@ -1,16 +1,17 @@
-import { IntegrationForm, StoreEnamadForm, StoreFooterForm, StoreNameForm } from "@/components/admin-forms";
+import { HomeSeoTitleForm, IntegrationForm, StoreEnamadForm, StoreFooterForm, StoreNameForm } from "@/components/admin-forms";
 import { requireAdmin } from "@/lib/auth";
 import { credentialSource } from "@/lib/integration-settings";
-import { storeEnamad, storeFooter, storeName } from "@/lib/store-settings";
+import { defaultStoreTitle, homeSeoTitle, storeEnamad, storeFooter, storeName } from "@/lib/store-settings";
 
 export default async function Settings() {
   await requireAdmin();
-  const [name, footer, enamad, zarinpal, sms] = await Promise.all([
-    storeName(), storeFooter(), storeEnamad(), credentialSource("zarinpal"), credentialSource("sms"),
+  const [name, seoTitle, footer, enamad, zarinpal, sms] = await Promise.all([
+    storeName(), homeSeoTitle(), storeFooter(), storeEnamad(), credentialSource("zarinpal"), credentialSource("sms"),
   ]);
   return <div className="flow">
     <h1>تنظیمات فروشگاه</h1>
     <section className="panel flow"><StoreNameForm name={name}/></section>
+    <section className="panel flow"><HomeSeoTitleForm title={seoTitle} defaultTitle={defaultStoreTitle(name)}/></section>
     <section className="panel flow">
       <h2>فوتر فروشگاه</h2>
       <StoreFooterForm settings={footer}/>

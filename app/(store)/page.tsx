@@ -7,7 +7,7 @@ import { ProductCards } from "@/components/product-cards";
 import { ProductPagination } from "@/components/product-pagination";
 import { categories,featuredProduct,parseProductPage,productPage } from "@/lib/catalog";
 import { categoryPath } from "@/lib/category-tree";
-import { storeName } from "@/lib/store-settings";
+import { homeSeoTitle, storeName } from "@/lib/store-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +42,10 @@ export async function generateMetadata(props: PageProps) {
   if (page > 1) await loadItems(page,category,search);
   if (search) return { robots: { index: false }, title: `نتایج جست‌وجوی «${search}»` };
   const alternates = { canonical: publicUrl(catalogUrl(category,search,page)) };
-  if (!group) return { alternates };
+  if (!group) {
+    const title = page === 1 ? await homeSeoTitle() : "";
+    return title ? { alternates, title: { absolute: title } } : { alternates };
+  }
   const { items } = await loadItems(page,category,search);
   return { alternates,
     robots: items.length ? undefined : { index: false }, title: group.name, description: `مشاهدهٔ کالاهای دستهٔ ${group.name} و مقایسهٔ مشخصات و قیمت آن‌ها در ${await storeName()}.` };
