@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Plus } from "lucide-react";
 import { ProductPagination } from "@/components/product-pagination";
-import { ProductImage } from "@/components/store-interactions";
+import { ProductImage } from "@/components/product-image";
 import { categories,parseProductPage,productPage } from "@/lib/catalog";
 import { categoryOptions } from "@/lib/category-tree";
 import { requireAdmin } from "@/lib/auth";

@@ -14,7 +14,7 @@ import type { ProductMedia } from "@/lib/product-media";
 import type { StoreFooterSettings } from "@/lib/store-settings";
 import { MediaEditor, MediaPreviewDialog, uploadMedia, type ShowMediaPreview } from "./media-editor";
 import { PendingButton, PendingSubmitButton } from "./pending-button";
-import { ProductImage } from "./store-interactions";
+import { ProductImage } from "./product-image";
 
 export function LoginForm() {
   const [error,action] = useActionState(signIn,"");

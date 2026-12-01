@@ -124,5 +124,10 @@ export default async function Home(props: PageProps) {
       </p>}
       <ProductPagination page={page} hasNext={hasNext} href={(target) => `${catalogUrl(category,search,target)}#products`}/>
     </section>
+    {showIntro && <section className="shop-guide" aria-labelledby="shop-guide-title">
+      <h2 id="shop-guide-title">خرید شال، روسری، چادر و عبا از <bdi>{name}</bdi></h2>
+      <p>اگر دنبال روسری مشکی مجلسی یا شال و روسری پشمی برای روزهای سرد هستید، از بخش <strong>شال و روسری</strong> شروع کنید. در بخش <strong>چادر و عبا</strong> هم می‌توانید مدل‌ها را ببینید و عکس‌ها و قیمتشان را کنار هم مقایسه کنید.</p>
+      <p>برای خرید <strong>کیف</strong>، مدل‌های کیف زنانه و کوله‌پشتی را ببینید. در بخش <strong>لوازم تحریر</strong> هم دفتر، دفترچه، جامدادی و نوشت‌افزار را بر اساس نوع کالا پیدا می‌کنید. قیمت و موجودی هر مدل در صفحهٔ همان محصول درج شده است.</p>
+    </section>}
   </main>;
 }

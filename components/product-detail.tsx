@@ -7,7 +7,7 @@ import { effectivePrice, startingPrice } from "@/lib/product-pricing";
 import { fa, selectionKey, type Product } from "@/lib/shared";
 import type { ProductMedia } from "@/lib/product-media";
 import { useCart } from "./cart-context";
-import { ProductImage } from "./store-interactions";
+import { ProductImage } from "./product-image";
 import { ProductPrice } from "./product-price";
 
 export function ProductDetail({ product, category, storeName }: { product: Product; category?: string; storeName: string }) {

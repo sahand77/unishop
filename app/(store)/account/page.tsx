@@ -8,7 +8,7 @@ import { addresses, customerOrders } from "@/lib/profile";
 import { AddressForm } from "@/components/address-form";
 import { PendingSubmitButton } from "@/components/pending-button";
 import { OrderDate } from "@/components/order-date";
-import { ProductImage } from "@/components/store-interactions";
+import { ProductImage } from "@/components/product-image";
 import { money, customerPaymentLabels, fa, fulfillmentLabels } from "@/lib/shared";
 import styles from "./orders.module.css";
 

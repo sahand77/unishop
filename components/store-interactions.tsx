@@ -2,34 +2,14 @@
 import { validateRecipient } from "./validate-recipient";
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { z } from "zod";
-import { ArrowLeft, ImageOff, Minus, Search, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { ArrowLeft, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { checkout, getCartAvailability, getQuote } from "@/app/actions";
 import { fa, money, provinces, type Quote } from "@/lib/shared";
 import { useCart } from "./cart-context";
 import { PendingButton } from "./pending-button";
 import { ProvinceCityFields } from "./province-city-fields";
-
-export function ProductImage({ src, title, className }: { src: string; title: string; className?: string }) {
-  return src ? <img src={src} alt={title} className={className} />
-    : <div className={`image-empty ${className || ""}`} role="img" aria-label="بدون تصویر"><ImageOff size={30}/></div>;
-}
-
-export function StoreSearch({ storeName }: { storeName: string }) {
-  const search = useSearchParams().get("q") ?? "";
-  return <form className="store-search" role="search" action="/#products" method="get">
-    <button aria-label="جست‌وجو"><Search size={21}/></button>
-    <input key={search} defaultValue={search} type="search" name="q" aria-label="جست‌وجوی کالا"
-      placeholder={`جست‌وجو در ${storeName}`} maxLength={100}/>
-  </form>;
-}
-
-export function CartLink() {
-  const { items } = useCart();
-  return <Link href="/cart" className="cart-link"><ShoppingBag size={18}/><span>سبد خرید</span>
-    <span className="cart-count">{fa(items.reduce((sum,item) => sum+item.quantity,0))}</span></Link>;
-}
+import { ProductImage } from "./product-image";
 
 export function CartScreen() {
   const { items, ready, setQuantity } = useCart();

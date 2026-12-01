@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Link2, MapPin, Phone, ShoppingBag } from "lucide-react";
 import type { Category } from "@/lib/shared";
-import { CartLink, StoreSearch } from "./store-interactions";
+import { CartLink, StoreSearch } from "./store-header-controls";
 import { StoreCategories } from "./store-categories";
 import { currentCustomer } from "@/lib/customer-auth";
 import { parseEnamadEmbed } from "@/lib/enamad";
@@ -22,7 +22,7 @@ export async function StoreHeader({ groups }: { groups: Category[] }) {
     <StoreCategories groups={groups}/>
     <StoreSearch storeName={name}/>
     <CartLink/>
-    <Link href={customer ? "/account" : "/login"}>{customer ? "حساب کاربری" : "ورود / ثبت‌نام"}</Link>
+    <Link className="store-account-link" href={customer ? "/account" : "/login"}>{customer ? "حساب کاربری" : "ورود / ثبت‌نام"}</Link>
   </div></header>;
 }
 
@@ -43,7 +43,8 @@ export async function StoreFooter() {
       <h2>شبکه‌های اجتماعی</h2>
       <ul className="footer-social">{socialLinks.map(({ name, url, logo }, index) => <li key={index}>
         <a href={url}>
-          {logo ? <img src={logo} width={22} height={22} alt=""/> : <Link2 size={20} aria-hidden="true"/>}
+          {logo ? <span className="footer-social-logo" aria-hidden="true" style={{ backgroundImage: `url("${logo}")` }}/>
+            : <Link2 size={20} aria-hidden="true"/>}
           <bdi>{name}</bdi>
         </a>
       </li>)}</ul>
