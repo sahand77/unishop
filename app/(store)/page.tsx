@@ -53,15 +53,27 @@ export default async function Home(props: PageProps) {
   const path = group ? categoryPath(groups,group.id) : [];
   const children = groups.filter(item => item.parentId === (group?.id ?? null));
   const showIntro = !category && !search && page === 1;
-  const [{ items, hasNext },featured] = await Promise.all([
+  const [{ items, hasNext }, featured, name] = await Promise.all([
     loadItems(page,category,search),
     showIntro ? featuredProduct() : undefined,
+    showIntro ? storeName() : undefined,
   ]);
+  const homeUrl = publicUrl("/");
+  const storeId = `${homeUrl}#store`;
   const Heading = showIntro ? "h2" : "h1";
   return <main className="wrap shop-main">
+    {showIntro && <script type="application/ld+json" dangerouslySetInnerHTML={{
+      __html: JSON.stringify({
+        "@context": "https://schema.org",
+        "@graph": [
+          { "@type": "WebSite", "@id": `${homeUrl}#website`, name, url: homeUrl, publisher: { "@id": storeId } },
+          { "@type": "OnlineStore", "@id": storeId, name, url: homeUrl },
+        ],
+      }).replace(/</g, "\\u003c"),
+    }}/>}
     {showIntro && <section className={`hero ${featured ? "" : "hero-no-photo"}`}>
       <div className="hero-copy">
-        <span className="hero-label"><span className="hero-label-dot"/><span>فروشگاه آنلاین <bdi>{await storeName()}</bdi></span></span>
+        <span className="hero-label"><span className="hero-label-dot"/><span>فروشگاه آنلاین <bdi>{name}</bdi></span></span>
         <h1>خرید برای<br/> زندگی هر روز<span>.</span></h1>
         <p>محصولات فروشگاه را ببین و گزینهٔ دلخواهت را انتخاب کن.</p>
         <Link className="button hero-button" href="/#products">دیدن محصولات <ArrowDownLeft size={18}/></Link>
