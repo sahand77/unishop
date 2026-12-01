@@ -44,6 +44,11 @@ export async function order(id: string, client: PoolClient | ReturnType<typeof d
   return row && readOrder(row);
 }
 
+async function orderForUpdate(id: string, client: PoolClient) {
+  const { rows:[row] } = await client.query<OrderRow>("SELECT * FROM orders WHERE id=$1 FOR UPDATE",[id]);
+  return row && readOrder(row);
+}
+
 export async function orders() {
   const { rows } = await db().query<OrderRow>("SELECT * FROM orders ORDER BY created DESC");
   return rows.map(readOrder);
@@ -119,7 +124,7 @@ export function reserveOrder(input: {
 
 export function reopenPayment(id: string) {
   return transaction(async client => {
-    const current = await order(id, client);
+    const current = await orderForUpdate(id, client);
     if (!current || current.fulfillment_status === "canceled" || !["failed", "canceled"].includes(current.status)) return null;
     for (const line of current.quote.items) {
       const result = await client.query(
@@ -136,8 +141,8 @@ export function reopenPayment(id: string) {
 
 export function canCancelOrder(item: Order) {
   return item.fulfillment_status === "awaiting_confirmation"
-    && ["pending", "review"].includes(item.status)
-    && (item.mode !== "live" || !item.authority);
+    && (item.status === "failed" || (["pending", "review"].includes(item.status)
+      && (item.mode !== "live" || !item.authority)));
 }
 
 async function releaseReservation(client: PoolClient, item: Order, paid: boolean) {
@@ -149,13 +154,12 @@ async function releaseReservation(client: PoolClient, item: Order, paid: boolean
 
 export function cancelOrder(id: string) {
   return transaction(async client => {
-    const { rows: [row] } = await client.query<OrderRow>("SELECT * FROM orders WHERE id=$1 FOR UPDATE", [id]);
-    if (!row) return false;
-    const current = readOrder(row);
+    const current = await orderForUpdate(id, client);
+    if (!current) return false;
     if (current.fulfillment_status === "canceled") return true;
     if (!canCancelOrder(current)) return false;
 
-    await releaseReservation(client, current, false);
+    if (current.status !== "failed") await releaseReservation(client, current, false);
     await client.query(`UPDATE orders SET status='canceled', fulfillment_status='canceled', message=$2 WHERE id=$1`,
       [id, "سفارش توسط مدیر لغو شد."]);
     return true;
@@ -164,7 +168,7 @@ export function cancelOrder(id: string) {
 
 export function settle(id: string, status: Status, note: string, reference: string | null = null, attempt?: Order) {
   return transaction(async (client) => {
-    const current = await order(id,client);
+    const current = await orderForUpdate(id,client);
     if (!current) throw new Error("سفارش پیدا نشد.");
     if (attempt && (current.authority !== attempt.authority || current.request_started !== attempt.request_started)) return current;
     if (!["pending","review"].includes(current.status)) return current;

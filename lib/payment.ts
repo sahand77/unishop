@@ -41,9 +41,10 @@ export function gatewayLink(item: Order) {
   return `${gateway}/pg/StartPay/${encodeURIComponent(item.authority)}`;
 }
 
-type GatewayPayload = { code?: number; authority?: string; ref_id?: string | number };
-async function call(mode: Mode, merchantId: string | null, endpoint: "request" | "verify", fields: Record<string, string | number>) {
-  const host = mode === "sandbox" ? sandbox : "https://api.zarinpal.com";
+type GatewayPayload = { code?: number; authority?: string; ref_id?: string | number; status?: string };
+async function call(mode: Mode, merchantId: string | null, endpoint: "request" | "verify" | "inquiry", fields: Record<string, string | number>) {
+  const host = mode === "sandbox" ? sandbox
+    : endpoint === "inquiry" ? "https://payment.zarinpal.com" : "https://api.zarinpal.com";
   const response = await fetch(`${host}/pg/v4/payment/${endpoint}.json`, {
     method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ merchant_id: merchantId, ...fields }),
@@ -80,8 +81,39 @@ export async function initiate(item: Order) {
   }
 }
 
+async function merchantForOrder(item: Order) {
+  // Existing live payments were initiated with the environment merchant ID.
+  const savedMerchant = item.merchant_id ?? (item.mode === "live" ? process.env.ZARINPAL_MERCHANT_ID || undefined : undefined);
+  return (await validateGateway(item.mode, savedMerchant)).merchantId;
+}
+
+async function inquireLivePayment(item: Order, authority: string) {
+  if (item.status !== "pending" && item.status !== "review") return (await order(item.id))!;
+  const finish = (status: Order["status"], note: string) => settle(item.id, status, note, null, item);
+  let result;
+  try {
+    result = await call("live", await merchantForOrder(item), "inquiry", { authority });
+  } catch {
+    return finish("review", "استعلام وضعیت پرداخت از زرین‌پال انجام نشد. دوباره بررسی کنید.");
+  }
+  if (result.code !== 100) return finish("review", `استعلام وضعیت پرداخت ناموفق بود. کد ${result.code}`);
+  switch (result.status) {
+    case "PAID":
+    case "VERIFIED":
+      return verify(item);
+    case "FAILED":
+      return finish("failed", "زرین‌پال اعلام کرد پرداخت تکمیل نشده است.");
+    case "REVERSED":
+      return finish("failed", "زرین‌پال اعلام کرد وجه پرداخت به خریدار برگشته است.");
+    case "IN_BANK":
+      return finish("review", "پرداخت در درگاه بانکی هنوز تعیین تکلیف نشده است.");
+    default:
+      return finish("review", "وضعیت پرداخت در پاسخ زرین‌پال مشخص نیست.");
+  }
+}
+
 export async function recheck(item: Order) {
-  if (item.authority) return verify(item);
+  if (item.authority) return item.mode === "live" ? inquireLivePayment(item, item.authority) : verify(item);
   const now = Date.now();
   const claimed = await db().query(`UPDATE orders SET status='pending',request_started=$1 WHERE id=$2 AND authority IS NULL
     AND (status='review' OR (status='pending' AND request_started<=$3))`,[now,item.id,now-30_000]);
@@ -98,15 +130,12 @@ export async function verify(item: Order, returnedStatus?: string) {
     return finish("review","در انتظار انتخاب نتیجه در درگاه شبیه‌ساز.");
   }
   try {
-    // Existing live payments were initiated with the environment merchant ID.
-    const savedMerchant = item.merchant_id ?? (item.mode === "live" ? process.env.ZARINPAL_MERCHANT_ID || undefined : undefined);
-    const { merchantId } = await validateGateway(item.mode, savedMerchant);
-    const result = await call(item.mode,merchantId,"verify",{ amount: item.amount, authority: item.authority });
+    const result = await call(item.mode,await merchantForOrder(item),"verify",{ amount: item.amount, authority: item.authority });
     if (result.code === 100 || result.code === 101) {
       return finish("paid","پرداخت تأیید شد.",result.ref_id == null ? null : String(result.ref_id));
     }
-    if (result.code === -52 || (result.code === -51 && returnedStatus === "NOK")) {
-      return finish(returnedStatus === "NOK" ? "canceled" : "failed",`پرداخت ناموفق بود. کد ${result.code}`);
+    if (result.code === -51 && returnedStatus === "NOK") {
+      return finish("canceled",`پرداخت ناموفق بود. کد ${result.code}`);
     }
     return finish("review",`تأیید قطعی دریافت نشد. کد ${result.code}`);
   } catch {

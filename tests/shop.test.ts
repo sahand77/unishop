@@ -436,6 +436,43 @@ test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ 
   assert.deepEqual(sent, [merchant, merchant]);
 });
 
+test("استعلام پرداخت واقعی فقط پس از نتیجهٔ قطعی رزرو را آزاد می‌کند", async (context) => {
+  const originalAppUrl = process.env.APP_URL;
+  process.env.APP_URL = "https://shop.example";
+  context.after(() => { process.env.APP_URL = originalAppUrl; });
+
+  const merchant = randomUUID();
+  await saveCredential("zarinpal", merchant);
+  const { id, lines } = await inventory();
+  const shown = await quote(lines, customer.province);
+  const reserved = (await reserveOrder({ lines, customer, shown, attempt: randomUUID(), mode: "live" })).order!;
+  let gatewayStatus = "IN_BANK";
+  const fetchPayment = context.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const payload = JSON.parse(String(init.body));
+    if (url.endsWith("/request.json")) return Response.json({ data: { code: 100, authority: "inquiry-test" } });
+    assert.equal(url, "https://payment.zarinpal.com/pg/v4/payment/inquiry.json");
+    assert.deepEqual(payload, { merchant_id: merchant, authority: "inquiry-test" });
+    return Response.json({ data: { code: 100, status: gatewayStatus } });
+  });
+
+  const pending = await initiate(reserved);
+  const inBank = await recheck(pending);
+  assert.equal(inBank.status, "review");
+  assert.equal(await cancelOrder(pending.id), false);
+  assert.equal((await product(id))!.offers[0].reserved, 1);
+
+  gatewayStatus = "FAILED";
+  const results = await Promise.all([recheck(inBank), recheck(inBank)]);
+  assert.deepEqual(results.map(item => item.status), ["failed", "failed"]);
+  assert.equal(fetchPayment.mock.callCount(), 4);
+  assert.equal((await product(id))!.offers[0].reserved, 0);
+
+  assert.equal(await cancelOrder(pending.id), true);
+  assert.equal((await order(pending.id))!.fulfillment_status, "canceled");
+  assert.equal((await product(id))!.offers[0].reserved, 0);
+  assert.equal((await product(id))!.offers[0].stock, 1);
+});
+
 test("سفارش و آدرس فقط برای حساب مالک نمایش داده می‌شوند", async () => {
   const buyer = randomUUID(), recipient = randomUUID();
   const savedRecipient = { ...customer, address: "آدرس ذخیره‌شدهٔ دیگر" };
