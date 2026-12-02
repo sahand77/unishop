@@ -48,6 +48,9 @@ fieldset { padding:0; margin:0; border:0; min-inline-size:0; }
 .header-inner { display:flex; align-items:center; justify-content:space-between; gap:28px; min-height:76px; }
 .brand { display:inline-flex; align-items:center; gap:9px; min-width:0; font-size:1.4rem; font-weight:800; color:var(--ink); white-space:nowrap; }
 .brand-mark { display:grid; flex:none; place-items:center; width:38px; height:38px; border-radius:12px; color:white; background:var(--primary); }
+.brand-logo { flex:none; object-fit:contain; }
+.settings-group > summary { cursor:pointer; font-size:1.1rem; font-weight:700; }
+.settings-group > :not(summary) { margin-block-start:1rem; padding-block-start:1rem; border-block-start:1px solid var(--line); }
 .brand-name { max-inline-size:min(12rem, 35vw); overflow:hidden; text-overflow:ellipsis; }
 .brand-accent { color:var(--primary); }
 .header-inner nav,.header-utilities { display:flex; align-items:center; gap:24px; }

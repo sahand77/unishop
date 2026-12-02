@@ -14,7 +14,7 @@ import { parseEnamadEmbed } from "@/lib/enamad";
 import { saveCredential, type Integration } from "@/lib/integration-settings";
 import { gatewayLink, initiate, paymentMode, recheck, resumePayment, verify, validateGateway } from "@/lib/payment";
 import { saveRule } from "@/lib/shipping";
-import { homeSeoTag, saveHomeSeo, saveStoreEnamad, saveStoreFooter, saveStoreName, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
+import { homeSeoTag, saveHomeSeo, saveStoreEnamad, saveStoreFooter, saveStoreIdentity, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
 import { customerPaymentLabels, type Quote } from "@/lib/shared";
 
 function message(error: unknown) {
@@ -34,18 +34,21 @@ export async function signOut() {
   redirect("/admin/login");
 }
 
-export async function putStoreName(_previous: { text: string; error?: boolean }, form: FormData) {
+export async function putStoreIdentity(_previous: { text: string; error?: boolean }, form: FormData) {
   await requireAdmin();
   const input = z.string().trim().min(1).max(60).safeParse(form.get("name"));
   if (!input.success) return { text: "نام فروشگاه باید بین ۱ تا ۶۰ نویسه باشد.", error: true };
 
+  const logo = z.string().regex(/^(?:\/uploads\/[0-9a-f-]{36}\.(?:jpg|png|webp))?$/).safeParse(form.get("logo"));
+  if (!logo.success) return { text: "تصویر لوگو معتبر نیست.", error: true };
+
   try {
-    await saveStoreName(input.data);
+    await saveStoreIdentity(input.data, logo.data);
   } catch {
-    return { text: "نام فروشگاه ذخیره نشد. دوباره تلاش کنید.", error: true };
+    return { text: "مشخصات فروشگاه ذخیره نشد. دوباره تلاش کنید.", error: true };
   }
   updateTag(storeNameTag);
-  return { text: "نام فروشگاه ذخیره شد." };
+  return { text: "مشخصات فروشگاه ذخیره شد." };
 }
 
 export async function putHomeSeo(_previous: { text: string; error?: boolean }, form: FormData) {

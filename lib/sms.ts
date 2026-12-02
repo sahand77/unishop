@@ -1,12 +1,15 @@
+import { smsTemplate } from "./sms-settings";
 import { readCredential } from "./integration-settings";
 
 export { digits, mobileNumber } from "./contact";
 
 type Parameters = { name: string; value: string }[];
 
+export class SmsDeliveryError extends Error {}
+
 async function smsApiKey() {
   const apiKey = await readCredential("sms");
-  if (!apiKey) throw new Error("کلید پیامک تنظیم نشده است.");
+  if (!apiKey) throw new SmsDeliveryError("کلید پیامک تنظیم نشده است.");
   return apiKey;
 }
 
@@ -16,8 +19,11 @@ async function deliverTemplate(apiKey: string, mobile: string, templateId: numbe
     body: JSON.stringify({ mobile, templateId, parameters }),
     signal: AbortSignal.timeout(10000), cache: "no-store",
   });
-  const result = await response.json();
-  if (!response.ok || result.status !== 1) throw new Error("ارسال پیامک انجام نشد.");
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.status !== 1) {
+    const status = Number.isInteger(result?.status) ? `، کد سرویس ${result.status}` : "";
+    throw new SmsDeliveryError(`سرویس ارسال را نپذیرفت (HTTP ${response.status}${status}).`);
+  }
 }
 
 export async function sendTemplate(mobile: string, templateId: number, parameters: Parameters) {
@@ -25,9 +31,8 @@ export async function sendTemplate(mobile: string, templateId: number, parameter
 }
 
 export async function sendCode(mobile: string, code: string) {
-  const templateId = Number(process.env.SMS_TEMPLATE_ID || 259263);
+  const { templateId, parameter } = await smsTemplate("login");
   if (!Number.isSafeInteger(templateId) || templateId <= 0) throw new Error("قالب پیامک تنظیم نشده است.");
-  const parameter = process.env.SMS_CODE_PARAMETER || "CODE";
   const apiKey = await smsApiKey();
   try {
     await deliverTemplate(apiKey, mobile, templateId, [{ name: parameter, value: code }]);

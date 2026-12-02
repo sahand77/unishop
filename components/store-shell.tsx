@@ -5,12 +5,13 @@ import { CartLink, StoreSearch } from "./store-header-controls";
 import { StoreCategories } from "./store-categories";
 import { currentCustomer } from "@/lib/customer-auth";
 import { parseEnamadEmbed } from "@/lib/enamad";
-import { storeEnamad, storeFooter, storeName, storePhoneHref } from "@/lib/store-settings";
+import { storeEnamad, storeFooter, storeLogo, storeName, storePhoneHref } from "@/lib/store-settings";
 
-export function Brand({ name }: { name: string }) {
+export async function Brand({ name }: { name: string }) {
+  const logo = await storeLogo();
   const accentStart = name.match(/[^\s\u200c]+[\s\u200c]*$/u)?.index ?? 0;
   return <Link href="/" className="brand" aria-label={`${name}، صفحهٔ اصلی`}>
-    <span className="brand-mark"><ShoppingBag size={20} strokeWidth={2.3}/></span>
+    {logo ? <img className="brand-logo" src={logo} alt="" width={38} height={38}/> : <span className="brand-mark"><ShoppingBag size={20} strokeWidth={2.3}/></span>}
     <bdi className="brand-name">{name.slice(0, accentStart)}<span className="brand-accent">{name.slice(accentStart)}</span></bdi>
   </Link>;
 }

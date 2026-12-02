@@ -24,11 +24,18 @@ export async function readStoreName() {
 
 export const storeName = cache(unstable_cache(readStoreName, [storeNameTag], { tags: [storeNameTag] }));
 
-export async function saveStoreName(name: string) {
+export const storeLogo = cache(unstable_cache(async () => {
+  const { rows: [setting] } = await db().query<{ value: string }>(
+    "SELECT value FROM store_settings WHERE key = 'store_logo'",
+  );
+  return setting?.value ?? "";
+}, ["store-logo"], { tags: [storeNameTag] }));
+
+export async function saveStoreIdentity(name: string, logo: string) {
   await db().query(`
-    INSERT INTO store_settings (key, value) VALUES ('store_name', $1)
+    INSERT INTO store_settings (key, value) VALUES ('store_name', $1), ('store_logo', $2)
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-  `, [name]);
+  `, [name, logo]);
 }
 
 export const homeSeoTag = "home-seo";

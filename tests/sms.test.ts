@@ -1,3 +1,4 @@
+import { lastSmsTest, recordSmsTest, saveSmsTemplate, smsTemplate } from "../lib/sms-settings";
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
 import { randomUUID } from "node:crypto";
@@ -115,6 +116,30 @@ test("order approval and shipment send each template once", async () => {
     { mobile, templateId: 868696, parameters: [{ name: "TOKEN", value: ` شماره سفارش: ${id.slice(0,8)}` }] },
     { mobile, templateId: 841736, parameters: [{ name: "ORDERID", value: ship.trackingCode }] },
   ]);
+});
+
+test("panel templates apply to login and fulfillment, and testing leaves live settings intact", async context => {
+  context.after(() => db().query("DELETE FROM store_settings WHERE key LIKE 'sms_template_%' OR key='sms_last_test'").then(() => {}));
+  const mobile = "09123456781";
+  const orderId = randomUUID();
+  await db().query(`INSERT INTO orders (id,attempt,secret,customer,quote,amount,mode,status,created,request_started)
+    VALUES ($1,$1,'secret',$2,'{}',0,'simulator','paid',0,0)`, [orderId, JSON.stringify({ mobile })]);
+  const start = notifications.length;
+  await saveSmsTemplate("login", { templateId: 123, parameter: "OTP", enabled: false });
+  assert.equal((await smsTemplate("login")).enabled, true);
+  await sendCode(mobile, "234567");
+  await saveSmsTemplate("confirm", { templateId: 456, parameter: "REF", enabled: false });
+  assert.equal(await advanceFulfillment(orderId, { event: "confirm" }), "disabled");
+  await saveSmsTemplate("ship", { templateId: 789, parameter: "TRACK", enabled: true });
+  assert.equal(await advanceFulfillment(orderId, { event: "ship", trackingCode: "12345" }), "sent");
+  assert.deepEqual(notifications.slice(start), [
+    { mobile, templateId: 123, parameters: [{ name: "OTP", value: "234567" }] },
+    { mobile, templateId: 789, parameters: [{ name: "TRACK", value: "12345" }] },
+  ]);
+  const result = { event: "ship", at: new Date().toISOString(), accepted: true, message: "accepted" } as const;
+  await recordSmsTest(result);
+  assert.deepEqual(await lastSmsTest(), result);
+  assert.equal((await smsTemplate("ship")).templateId, 789);
 });
 
 test("the encrypted panel credential overrides the environment for login and order SMS", async (context) => {

@@ -3,7 +3,7 @@ import { AmountInput } from "./amount-input";
 import { useActionState, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Save, Sparkles, Trash2 } from "lucide-react";
-import { previewBasalam, putCategory, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreName, signIn } from "@/app/actions";
+import { previewBasalam, putCategory, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreIdentity, signIn } from "@/app/actions";
 import { categoryOptions } from "@/lib/category-tree";
 import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
@@ -26,11 +26,15 @@ export function LoginForm() {
   </form>;
 }
 
-export function StoreNameForm({ name }: { name: string }) {
-  const [feedback, action] = useActionState(putStoreName, { text: "" });
+export function StoreIdentityForm({ name, logo }: { name: string; logo: string }) {
+  const [image, setImage] = useState(logo);
+  const [uploading, setUploading] = useState(false);
+  const [feedback, action] = useActionState(putStoreIdentity, { text: "" });
   return <form action={action} className="flow">
     <label>نام فروشگاه<input key={name} name="name" dir="auto" required maxLength={60} defaultValue={name}/></label>
-    <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تغییرات</PendingSubmitButton>
+    <ImageField label="لوگوی وب‌سایت" image={image} onChange={setImage} onBusy={setUploading}/>
+    <input type="hidden" name="logo" value={image}/>
+    <PendingSubmitButton disabled={uploading} className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تغییرات</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
   </form>;

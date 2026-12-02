@@ -1,3 +1,4 @@
+import { smsTemplate } from "./sms-settings";
 import { db } from "./db";
 import { mobileNumber, sendTemplate } from "./sms";
 
@@ -20,12 +21,10 @@ export async function advanceFulfillment(id: string, change: { event: "confirm" 
   if (!updated) return "unchanged";
 
   try {
-    const mobile = mobileNumber(updated.mobile);
-    if (change.event === "confirm") {
-      await sendTemplate(mobile, 868696, [{ name: "TOKEN", value: ` شماره سفارش: ${id.slice(0,8)}` }]);
-    } else {
-      await sendTemplate(mobile, 841736, [{ name: "ORDERID", value: change.trackingCode }]);
-    }
+    const template = await smsTemplate(change.event);
+    if (!template.enabled) return "disabled";
+    const value = change.event === "ship" ? change.trackingCode : ` شماره سفارش: ${id.slice(0,8)}`;
+    await sendTemplate(mobileNumber(updated.mobile), template.templateId, [{ name: template.parameter, value }]);
     return "sent";
   } catch (error) {
     console.error("Order SMS failed", { orderId: id, event: change.event, error });
