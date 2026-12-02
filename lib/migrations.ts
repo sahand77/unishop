@@ -114,5 +114,46 @@ export async function migrate() {
         WHERE status='canceled' AND fulfillment_status='awaiting_confirmation';
       INSERT INTO schema_migrations VALUES (14);
     `);
+    if (!versions.has(15)) await client.query(`
+      CREATE TABLE torob_dispatch (singleton BOOLEAN PRIMARY KEY CHECK(singleton), next_send TIMESTAMPTZ NOT NULL);
+      INSERT INTO torob_dispatch VALUES (true,now());
+      CREATE TABLE torob_offers (
+        offer_id TEXT PRIMARY KEY REFERENCES offers(id) ON DELETE CASCADE,
+        added TIMESTAMPTZ NOT NULL, changed TIMESTAMPTZ NOT NULL,
+        visible BOOLEAN NOT NULL, pending BOOLEAN NOT NULL, revision BIGINT NOT NULL DEFAULT 1
+      );
+      CREATE INDEX torob_pending ON torob_offers(changed,offer_id) WHERE pending;
+      INSERT INTO torob_offers (offer_id,added,changed,visible,pending)
+        SELECT o.id,to_timestamp(p.updated/1000.0),to_timestamp(p.updated/1000.0),
+          p.status='published' AND o.active=1 AND o.archived=0,false
+        FROM offers o JOIN products p ON p.id=o.product_id;
+      CREATE FUNCTION torob_track_offers() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE product_key TEXT; offer_key TEXT;
+      BEGIN
+        IF TG_TABLE_NAME='products' THEN product_key := NEW.id;
+        ELSE product_key := NEW.product_id; offer_key := NEW.id;
+        END IF;
+        INSERT INTO torob_offers AS t (offer_id,added,changed,visible,pending)
+          SELECT o.id,now(),clock_timestamp(),p.status='published' AND o.active=1 AND o.archived=0,
+            p.status='published' AND o.active=1 AND o.archived=0
+          FROM offers o JOIN products p ON p.id=o.product_id
+          WHERE p.id=product_key AND (offer_key IS NULL OR o.id=offer_key)
+          ON CONFLICT(offer_id) DO UPDATE SET changed=excluded.changed,visible=excluded.visible,
+            pending=t.pending OR t.visible OR excluded.visible,revision=t.revision+1;
+        RETURN NULL;
+      END; $$;
+      CREATE TRIGGER torob_offer_change AFTER INSERT OR UPDATE ON offers FOR EACH ROW EXECUTE FUNCTION torob_track_offers();
+      CREATE TRIGGER torob_product_change AFTER UPDATE ON products FOR EACH ROW EXECUTE FUNCTION torob_track_offers();
+      CREATE FUNCTION torob_category_change() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE torob_offers t SET pending=true,changed=clock_timestamp(),revision=revision+1
+          FROM offers o JOIN products p ON p.id=o.product_id
+          WHERE t.offer_id=o.id AND t.visible AND p.category_id=NEW.id;
+        RETURN NULL;
+      END; $$;
+      CREATE TRIGGER torob_category_change AFTER UPDATE OF name ON categories
+        FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name) EXECUTE FUNCTION torob_category_change();
+      INSERT INTO schema_migrations VALUES (15);
+    `);
   });
 }

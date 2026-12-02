@@ -10,9 +10,9 @@ import { useCart } from "./cart-context";
 import { ProductImage } from "./product-image";
 import { ProductPrice } from "./product-price";
 
-export function ProductDetail({ product, category, storeName }: { product: Product; category?: string; storeName: string }) {
+export function ProductDetail({ product, category, storeName, initialOffer }: { initialOffer?: string; product: Product; category?: string; storeName: string }) {
   const { add, items, ready } = useCart();
-  const [selected,setSelected] = useState<Record<string,string>>({});
+  const [selected,setSelected] = useState<Record<string,string>>(() => product.offers.find(offer => offer.id === initialOffer)?.options ?? {});
   const [requestedQuantity,setRequestedQuantity] = useState(1);
   const [photo,setPhoto] = useState("");
   const [showCartFeedback,setShowCartFeedback] = useState(false);

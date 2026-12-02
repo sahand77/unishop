@@ -9,7 +9,7 @@ import { categoryPath } from "@/lib/category-tree";
 import { effectivePrice } from "@/lib/product-pricing";
 import { storeName } from "@/lib/store-settings";
 
-type PageProps = { params: Promise<{ id: string }> };
+type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ offer?: string | string[] }> };
 const publishedProduct = cache(async (id: string) => {
   const item = await product(id,true);
   if (!item) notFound();
@@ -28,7 +28,9 @@ export async function generateMetadata({ params }: PageProps) {
   };
 }
 
-export default async function ProductPage({ params }: PageProps) {
+export default async function ProductPage({ params, searchParams }: PageProps) {
+  const requestedOffer = (await searchParams).offer;
+  const initialOffer = typeof requestedOffer === "string" ? requestedOffer : undefined;
   const item = await publishedProduct((await params).id);
   const [groups,related] = await Promise.all([categories(),relatedProducts(item.id,item.categoryId)]);
   const path = categoryPath(groups,item.categoryId);
@@ -56,7 +58,7 @@ export default async function ProductPage({ params }: PageProps) {
       {path.map(group => <Link key={group.id} href={`/?category=${encodeURIComponent(group.id)}#products`}>{group.name}</Link>)}
       <span aria-current="page">{item.title}</span>
     </nav>
-    <ProductDetail key={item.id} product={{ ...item, offers }} category={category?.name} storeName={await storeName()}/>
+    <ProductDetail key={JSON.stringify([item.id,initialOffer])} initialOffer={initialOffer} product={{ ...item, offers }} category={category?.name} storeName={await storeName()}/>
     {related.length > 0 && <section className="pdp-related" aria-labelledby="related-products">
       <header className="section-head"><h2 id="related-products">کالاهای دیگر فروشگاه</h2><Link href="/#products">مشاهدهٔ همه</Link></header>
       <ProductCards items={related} groups={groups}/>

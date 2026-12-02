@@ -538,3 +538,37 @@ test("لغو سفارش در انتظار بررسی، رزرو را یک‌با
   const { stock, reserved } = (await product(item.id))!.offers[0];
   assert.deepEqual({ stock, reserved }, { stock: 1, reserved: 0 });
 });
+import { dispatchTorobBatch } from "../lib/torob-worker";
+import { torobProducts, torobRequest } from "../lib/torob";
+
+test("تغییر هم‌زمان موجودی هنگام ارسال به ترب در صف می‌ماند",async t => {
+  const { id,offer } = await inventory();
+  const input = { ...baseProduct,id,categoryId:"",offers:[{ ...offer,salePrice:75000 }] };
+  await saveProduct(input);
+  const lookup = { page_uniques:[offer.id] };
+  const { products:[first] } = await torobProducts(lookup);
+  assert.equal(first.current_price,75000);
+  assert.equal(first.old_price,100000);
+  assert.deepEqual((await torobProducts({ page_urls:[first.page_url] })).products,[first]);
+  assert.equal(torobRequest.safeParse({ sort:"product_id_desc",page:2 }).success,false);
+  assert.ok((await torobProducts({ sort:"product_id_desc" })).products.length);
+  assert.ok((await torobProducts({ sort:"date_updated_desc",page:1 })).products.length);
+  await db().query("UPDATE torob_offers SET pending=false WHERE offer_id<>$1",[offer.id]);
+  const send = t.mock.method(globalThis,"fetch",async (_url: string,init: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init.body)).items,[{ page_unique:offer.id,page_url:first.page_url }]);
+    await db().query("UPDATE offers SET reserved=1 WHERE id=$1",[offer.id]);
+    return Response.json({ message:"success" });
+  });
+  await dispatchTorobBatch("test");
+  assert.equal(send.mock.callCount(),1);
+  assert.equal((await db().query("SELECT pending FROM torob_offers WHERE offer_id=$1",[offer.id])).rows[0].pending,true);
+  const { products:[reserved] } = await torobProducts(lookup);
+  assert.equal(reserved.current_price,0);
+  assert.equal(reserved.availability,false);
+  await saveProduct({ ...input,status:"draft" });
+  assert.deepEqual((await torobProducts(lookup)).products,[]);
+  send.mock.mockImplementation(async () => Response.json({ message:"success" }));
+  await db().query("UPDATE torob_dispatch SET next_send=now()");
+  await dispatchTorobBatch("test");
+  assert.equal((await db().query("SELECT pending FROM torob_offers WHERE offer_id=$1",[offer.id])).rows[0].pending,false);
+});
