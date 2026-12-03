@@ -162,6 +162,8 @@ input[type=checkbox] { accent-color:var(--primary); width:17px; height:17px; }
 .checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:6px; }
 
 .admin-shell { display:grid; grid-template-columns:226px minmax(0,1fr); min-height:100vh; }
+.admin-product-search { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.admin-product-search input { flex:0 1 320px; }
 .admin-sidebar { display:flex; flex-direction:column; gap:23px; padding:22px 15px; background:white; border-inline-end:1px solid var(--line); }
 .admin-sidebar-title { color:var(--muted); font-size:.8rem; font-weight:700; padding-inline:9px; margin-bottom:-14px; }
 .admin-sidebar nav,.admin-sidebar-bottom { display:grid; gap:5px; }
