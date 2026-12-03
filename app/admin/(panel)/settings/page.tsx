@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { AiSettingsForm } from "@/components/ai-settings-form";
 import { SmsTemplateForm } from "@/components/sms-template-form";
 import { lastSmsTest, smsEvents, smsTemplate } from "@/lib/sms-settings";
 import { HomeSeoForm, IntegrationForm, StoreEnamadForm, StoreFooterForm, StoreIdentityForm } from "@/components/admin-forms";
+import { aiSettings } from "@/lib/ai-settings";
 import { requireAdmin } from "@/lib/auth";
 import { credentialSource } from "@/lib/integration-settings";
 import { defaultStoreDescription, defaultStoreTitle, homeSeo, storeEnamad, storeFooter, storeLogo, storeName } from "@/lib/store-settings";
@@ -14,9 +16,9 @@ const smsLabels = {
 
 export default async function Settings() {
   await requireAdmin();
-  const [name, logo, seo, footer, enamad, zarinpal, sms, templates, lastTest] = await Promise.all([
+  const [name, logo, seo, footer, enamad, zarinpal, sms, templates, lastTest, ai] = await Promise.all([
     storeName(), storeLogo(), homeSeo(), storeFooter(), storeEnamad(), credentialSource("zarinpal"), credentialSource("sms"),
-    Promise.all(smsEvents.map(smsTemplate)), lastSmsTest(),
+    Promise.all(smsEvents.map(smsTemplate)), lastSmsTest(), aiSettings(),
   ]);
   return <div className="flow">
     <header className="section-head">
@@ -35,6 +37,10 @@ export default async function Settings() {
     <details className="panel settings-group">
       <summary>سئوی صفحهٔ اصلی</summary>
       <HomeSeoForm {...seo} defaultTitle={defaultStoreTitle(name)} defaultDescription={defaultStoreDescription(name)}/>
+    </details>
+    <details className="panel settings-group">
+      <summary>هوش مصنوعی</summary>
+      <AiSettingsForm settings={ai}/>
     </details>
     <details className="panel settings-group">
       <summary>پرداخت</summary>
