@@ -33,11 +33,12 @@ const productSchema = z.object({
 
 type OfferRow = Omit<Offer, "options" | "active"> & { options: string; active: number };
 type ProductRow = Omit<Product, "attributes" | "offers"> & { attributes: string; offers: OfferRow[] };
+const productAvailable = "coalesce(v.available,false)";
 const productSelect = `SELECT p.id, p.title, p.description, coalesce(p.category_id,'') AS "categoryId",
   p.kind, p.status, p.image, p.gallery, p.attributes, coalesce(v.offers,'[]'::json) AS offers
   FROM products p
   LEFT JOIN LATERAL (
-    SELECT json_agg(o ORDER BY o.sequence) AS offers FROM (
+    SELECT json_agg(o ORDER BY o.sequence) AS offers, bool_or(o.active<>0 AND o.stock>o.reserved) AS available FROM (
       SELECT id,options,price,sale_price AS "salePrice",stock,weight,sku,image,active,reserved,sequence
       FROM offers WHERE product_id=p.id AND archived=0
     ) o
@@ -66,7 +67,7 @@ export async function productPage(page: number, publicOnly = false, category = "
     ) ${productSelect}
     WHERE (NOT $1::boolean OR p.status='published') AND ($2='' OR p.category_id IN (SELECT id FROM category_branch))
       AND ($3='' OR strpos(translate(lower(p.title),'كي','کی'),translate(lower($3),'كي','کی')) > 0)
-    ORDER BY p.updated DESC, p.sequence DESC, p.id
+    ORDER BY ($1::boolean AND ${productAvailable}) DESC, p.updated DESC, p.sequence DESC, p.id
     LIMIT $4 OFFSET $5`,[publicOnly,category,search,productsPerPage + 1,(page - 1) * productsPerPage]);
   return { items: rows.slice(0,productsPerPage).map(hydrate), hasNext: rows.length > productsPerPage };
 }
@@ -86,7 +87,7 @@ export async function featuredProduct() {
 export async function relatedProducts(id: string, categoryId: string) {
   const { rows } = await db().query<ProductRow>(`${productSelect}
     WHERE p.status='published' AND p.id<>$1
-    ORDER BY (coalesce(p.category_id,'') = $2) DESC, p.updated DESC, p.sequence DESC LIMIT 4`,[id,categoryId]);
+    ORDER BY ${productAvailable} DESC, (coalesce(p.category_id,'') = $2) DESC, p.updated DESC, p.sequence DESC LIMIT 4`,[id,categoryId]);
   return rows.map(hydrate);
 }
 

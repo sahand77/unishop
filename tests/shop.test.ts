@@ -114,7 +114,7 @@ test("قیمت با تخفیف ذخیره و در سبد و سفارش اعما�
   }
 });
 
-test("صفحه‌بندی کالا پس از اعمال فیلترهای فروشگاه انجام می‌شود", async () => {
+test("صفحه‌بندی کالا پس از اعمال فیلترها و اولویت موجودی انجام می‌شود", async () => {
   const category = randomUUID();
   await db().query("INSERT INTO categories (id,name) VALUES ($1,$2)",[category,"دستهٔ صفحه‌بندی"]);
   const result = await db().query<{ id: string }>(`
@@ -125,15 +125,21 @@ test("صفحه‌بندی کالا پس از اعمال فیلترهای فرو�
     FROM generate_series(1,16) AS series(n)
     RETURNING id`,[category]);
   try {
+    await db().query(`INSERT INTO offers (id,product_id,options,combination,price,stock,reserved,weight,sku,image,active,archived)
+      SELECT $1 || '-offer-' || n, $1 || '-' || n, '{}', '', 100000, 1,
+        CASE WHEN n=13 THEN 1 ELSE 0 END, 150, $1 || '-sku-' || n, '',
+        CASE WHEN n=12 THEN 0 ELSE 1 END, CASE WHEN n=11 THEN 1 ELSE 0 END
+      FROM generate_series(1,13) AS series(n) WHERE n IN (1,11,12,13)`,[category]);
     const first = await productPage(1,true,category,"کالای");
     const second = await productPage(2,true,category,"کالای");
     assert.equal(first.hasNext,true);
-    assert.deepEqual(first.items.map(item => item.id),Array.from({ length:12 },(_,i) => `${category}-${13 - i}`));
-    assert.deepEqual(second.items.map(item => item.id),[`${category}-1`]);
+    assert.deepEqual(first.items.map(item => item.id),[1,13,12,11,10,9,8,7,6,5,4,3].map(n => `${category}-${n}`));
+    assert.deepEqual(second.items.map(item => item.id),[`${category}-2`]);
     assert.equal(second.hasNext,false);
     assert.deepEqual(await productPage(3,true,category,"کالای"),{ items:[],hasNext:false });
     assert.equal((await productPage(1,false,category,"کالای")).items[0].status,"draft");
   } finally {
+    await db().query("DELETE FROM offers WHERE product_id=ANY($1::text[])",[result.rows.map(row => row.id)]);
     await db().query("DELETE FROM products WHERE id=ANY($1::text[])",[result.rows.map(row => row.id)]);
     await db().query("DELETE FROM categories WHERE id=$1",[category]);
   }
