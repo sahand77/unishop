@@ -1,11 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Minus, PackageCheck, Play, Plus, Share2, ShoppingBag, Store, Truck, X } from "lucide-react";
 import { effectivePrice, startingPrice } from "@/lib/product-pricing";
 import { fa, selectionKey, type Product } from "@/lib/shared";
-import type { ProductMedia } from "@/lib/product-media";
+import { isOptimizableProductImage, offerMedia, productImageAlt, type ProductMedia } from "@/lib/product-media";
+import { productUrl } from "@/lib/product-url";
 import { useCart } from "./cart-context";
 import { ProductImage } from "./product-image";
 import { ProductPrice } from "./product-price";
@@ -36,11 +38,16 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
   if (product.image) media.set(product.image,{ kind:"image",url:product.image });
   for (const item of product.gallery) media.set(item.url,item);
   for (const offer of active) {
-    if (offer.image && !media.has(offer.image)) media.set(offer.image,{ kind:"image",url:offer.image });
+    if (offer.image && !media.has(offer.image)) media.set(offer.image,offerMedia(product.gallery,offer.image));
   }
   const gallery = [...media.values()];
   const displayed = media.get(photo || current?.image || "") ?? gallery[0];
   const photos = gallery.filter((item) => item.kind === "image");
+  const variant = product.attributes.map(attribute =>
+    attribute.values.find(value => value.id === current?.options[attribute.id])?.name).filter(Boolean).join(" / ");
+  const imageAlt = displayed && (productImageAlt(product,displayed.url) || (
+    displayed.url === current?.image && variant ? `${product.title}، ${variant}` : product.title
+  ));
 
   function stepPhoto(direction: number, items = gallery) {
     const index = displayed ? items.indexOf(displayed) : -1;
@@ -49,8 +56,6 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
 
   function addItem() {
     if (!current || !canAdd) return;
-    const variant = product.attributes.map((attribute) =>
-      attribute.values.find((value) => value.id === current.options[attribute.id])?.name).join(" / ");
     add({ id:current.id,productId:product.id,title:product.title,price:effectivePrice(current),
       image:media.get(current.image)?.kind === "image" ? current.image : product.image,variant,quantity },stock);
     setRequestedQuantity(1);
@@ -58,12 +63,13 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
   }
 
   async function share() {
+    const url = new URL(productUrl(product.id,product.kind === "variable" ? current?.id : undefined),window.location.origin).href;
     try {
       if (navigator.share) {
-        await navigator.share({ title:product.title,url:window.location.href });
+        await navigator.share({ title:product.title,url });
         return;
       }
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(url);
       setShareMessage("پیوند کالا کپی شد.");
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -81,13 +87,18 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
       {gallery.length > 0 && <div className="pdp-thumbnails" aria-label="انتخاب عکس یا ویدئو">
         {gallery.map((item,index) => <button type="button" key={item.url} aria-label={`${item.kind === "video" ? "ویدئو" : "تصویر"} ${fa(index+1)}`}
           aria-pressed={item.url === displayed?.url} onClick={() => setPhoto(item.url)}>
-          {item.kind === "video" ? <span className="pdp-video-thumbnail"><Play size={19}/></span> : <img src={item.url} alt=""/>}
+          {item.kind === "video" ? <span className="pdp-video-thumbnail"><Play size={19}/></span>
+            : isOptimizableProductImage(item.url) ? <Image src={item.url} alt="" width={50} height={50}/>
+            : <img src={item.url} alt="" loading="lazy"/>}
         </button>)}
       </div>}
       <div className="pdp-frame">
         {displayed?.kind === "video" ? <video key={displayed.url} className="detail-image" src={displayed.url}
           controls playsInline preload="metadata" aria-label={`ویدئوی ${product.title}`}/>
-          : <ProductImage className="detail-image" src={displayed?.url || ""} title={product.title}/>}
+          : displayed && isOptimizableProductImage(displayed.url) ? <Image className="detail-image" fill
+            src={displayed.url} alt={imageAlt || product.title} fetchPriority={photo ? "auto" : "high"} loading="eager"
+            sizes="(max-width: 650px) calc(100vw - 28px), (max-width: 720px) calc(100vw - 64px), (max-width: 1264px) calc(47vw - 30px), 560px"/>
+          : <ProductImage className="detail-image" src={displayed?.url || ""} title={imageAlt || product.title}/>}
         <div className="pdp-gallery-tools">
           <button type="button" className="icon-link" aria-label="اشتراک‌گذاری کالا" onClick={share}><Share2 size={18}/></button>
           {displayed?.kind === "image" && <button type="button" className="icon-link" aria-label="بزرگ‌نمایی تصویر"
@@ -101,7 +112,7 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
       </div>
       <dialog className="pdp-image-dialog" ref={galleryDialog} aria-label="نمای بزرگ تصویر">
         <form method="dialog"><button className="icon-link" aria-label="بستن تصویر"><X size={20}/></button></form>
-        {displayed?.kind === "image" && <img src={displayed.url} alt={product.title}/>}
+        {displayed?.kind === "image" && <img src={displayed.url} alt={imageAlt || product.title} loading="lazy"/>}
         {photos.length > 1 && <div className="pdp-dialog-controls">
           <button type="button" className="icon-link" aria-label="عکس قبلی" onClick={() => stepPhoto(-1,photos)}><ChevronRight size={19}/></button>
           <span>{fa(photos.findIndex((item) => item === displayed)+1)} از {fa(photos.length)}</span>

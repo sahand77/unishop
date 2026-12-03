@@ -35,7 +35,7 @@ import type { ProductMedia } from "./product-media";
 export type Product = {
   id: string; title: string; description: string; categoryId: string;
   kind: "simple" | "variable"; status: "draft" | "published";
-  image: string; gallery: ProductMedia[]; attributes: Attribute[]; offers: Offer[];
+  image: string; imageAlt?: string; gallery: ProductMedia[]; attributes: Attribute[]; offers: Offer[];
 };
 export type CartLine = { id: string; quantity: number };
 export type Quote = {

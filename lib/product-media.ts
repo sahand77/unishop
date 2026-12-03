@@ -1,4 +1,14 @@
-export type ProductMedia = { kind: "image" | "video"; url: string };
+export type ProductMedia = { kind: "image"; url: string; alt?: string } | { kind: "video"; url: string };
+
+export function productImageAlt(product: { image: string; imageAlt?: string; gallery: ProductMedia[] }, url: string) {
+  const entry = product.gallery.find(item => item.url === url);
+  return (url === product.image ? product.imageAlt : undefined) || (entry?.kind === "image" ? entry.alt : undefined);
+}
+
+export function offerMedia(gallery: ProductMedia[], url: string): ProductMedia {
+  return gallery.find(item => item.url === url)
+    ?? { kind: /\.(mp4|webm)(?:[?#]|$)/i.test(url) ? "video" : "image", url };
+}
 
 export const mediaFormats = {
   jpg: "image/jpeg", png: "image/png", webp: "image/webp",

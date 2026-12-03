@@ -172,5 +172,9 @@ export async function migrate() {
         WHEN (OLD.name IS DISTINCT FROM NEW.name AND torob_is_enabled()) EXECUTE FUNCTION torob_category_change();
       INSERT INTO schema_migrations VALUES (16);
     `);
+    if (!versions.has(17)) await client.query(`
+      ALTER TABLE products ADD COLUMN image_alt TEXT NOT NULL DEFAULT '';
+      INSERT INTO schema_migrations VALUES (17);
+    `);
   });
 }

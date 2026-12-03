@@ -10,8 +10,9 @@ const id = z.string().regex(/^[A-Za-z0-9-]{1,80}$/);
 const imageUrl = /^\/(uploads|demo)\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/i;
 const videoUrl = /^\/(uploads|demo)\/[a-z0-9-]+\.(mp4|webm)$/i;
 const image = z.string().max(500).refine((value) => !value || imageUrl.test(value) || basalamMediaUrl(value));
+const imageAlt = z.string().trim().max(250).optional();
 const gallery = z.array(z.discriminatedUnion("kind",[
-  z.object({ kind:z.literal("image"),url:z.string().max(500).refine(value => imageUrl.test(value) || basalamMediaUrl(value)) }),
+  z.object({ kind:z.literal("image"),url:z.string().max(500).refine(value => imageUrl.test(value) || basalamMediaUrl(value)),alt:imageAlt }),
   z.object({ kind:z.literal("video"),url:z.string().max(500).refine(value => videoUrl.test(value) || basalamMediaUrl(value)) }),
 ])).refine((items) => new Set(items.map((item) => item.url)).size === items.length);
 export const integer = z.number().int().min(0).max(1_000_000_000);
@@ -27,7 +28,7 @@ const offerSchema = z.object({
 const productSchema = z.object({
   id: id.optional(), title: z.string().trim().min(1).max(150), description: z.string().trim().max(10000),
   categoryId: z.union([id, z.literal("")]), kind: z.enum(["simple", "variable"]),
-  status: z.enum(["draft", "published"]), image, gallery: gallery.optional(),
+  status: z.enum(["draft", "published"]), image, imageAlt, gallery: gallery.optional(),
   attributes: z.array(attributeSchema).max(8), offers: z.array(offerSchema).max(300),
 });
 
@@ -35,7 +36,7 @@ type OfferRow = Omit<Offer, "options" | "active"> & { options: string; active: n
 type ProductRow = Omit<Product, "attributes" | "offers"> & { attributes: string; offers: OfferRow[] };
 const productAvailable = "coalesce(v.available,false)";
 const productSelect = `SELECT p.id, p.title, p.description, coalesce(p.category_id,'') AS "categoryId",
-  p.kind, p.status, p.image, p.gallery, p.attributes, coalesce(v.offers,'[]'::json) AS offers
+  p.kind, p.status, p.image, p.image_alt AS "imageAlt", p.gallery, p.attributes, coalesce(v.offers,'[]'::json) AS offers
   FROM products p
   LEFT JOIN LATERAL (
     SELECT json_agg(o ORDER BY o.sequence) AS offers, bool_or(o.active<>0 AND o.stock>o.reserved) AS available FROM (
@@ -192,12 +193,14 @@ export async function saveProduct(input: unknown, createOnly = false) {
     }
     const gallery = item.gallery || previousGallery ? media.gallery : previous?.gallery ?? [];
     const cover = media.image || gallery.find((entry) => entry.kind === "image")?.url || "";
-    await client.query(`INSERT INTO products (id,title,description,category_id,kind,status,image,attributes,updated,gallery)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    await client.query(`INSERT INTO products (id,title,description,category_id,kind,status,image,attributes,updated,gallery,image_alt)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11,''))
       ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,
       category_id=excluded.category_id,kind=excluded.kind,status=excluded.status,image=excluded.image,
-      attributes=excluded.attributes,updated=excluded.updated,gallery=excluded.gallery`,[productId,item.title,item.description,item.categoryId || null,
-      item.kind,item.status,cover,JSON.stringify(attributes),Date.now(),JSON.stringify(gallery)]);
+      attributes=excluded.attributes,updated=excluded.updated,gallery=excluded.gallery,
+      image_alt=CASE WHEN $11 IS NULL AND products.image=excluded.image THEN products.image_alt ELSE excluded.image_alt END`,
+    [productId,item.title,item.description,item.categoryId || null,
+      item.kind,item.status,cover,JSON.stringify(attributes),Date.now(),JSON.stringify(gallery),item.image ? item.imageAlt ?? null : ""]);
     await client.query("UPDATE offers SET archived=1 WHERE product_id=$1",[productId]);
     for (const [index,offer] of offers.entries()) {
       await client.query(`INSERT INTO offers (id,product_id,options,combination,price,sale_price,stock,weight,sku,image,active)

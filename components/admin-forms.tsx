@@ -273,6 +273,7 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
   const [description,setDescription] = useState(initial?.description || "");
   const [category,setCategory] = useState(initial?.categoryId || "");
   const [image,setImage] = useState(initial?.image || "");
+  const [imageAlt,setImageAlt] = useState(initial?.imageAlt || "");
   const [gallery,setGallery] = useState<ProductMedia[]>(initial?.gallery || []);
   const [kind,setKind] = useState(initial?.kind || "simple");
   const [attributes,setAttributes] = useState<Attribute[]>(initial?.attributes || []);
@@ -304,7 +305,7 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
       if (!result.draft) { setImportMessage(result.error); return; }
       const draft = result.draft;
       setTitle(draft.title); setDescription(draft.description);
-      setImage(draft.image); setGallery(draft.gallery);
+      setImage(draft.image); setImageAlt(""); setGallery(draft.gallery);
       setCategory(categories.find(item => item.name === draft.category)?.id ?? "");
       setSimple(draft.simple); setVariants(draft.variants); setAttributes(draft.attributes);
       setKind(draft.variants.length && draft.attributes.length ? "variable" : "simple");
@@ -362,7 +363,7 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
     setFeedback({});
     start(async () => {
       try {
-        const result = await putProduct({ id,title,description,categoryId:category,image,gallery,kind,status,
+        const result = await putProduct({ id,title,description,categoryId:category,image,imageAlt,gallery,kind,status,
           attributes:kind === "simple" ? [] : attributes,offers:offers.map((item) => ({ ...item, expectedStock:expectedStock[item.id] })) });
         if (!result.id) { setFeedback({ error:result.error }); return; }
         setId(result.id); setExpectedStock(Object.fromEntries(offers.map((item) => [item.id,item.stock])));
@@ -396,7 +397,12 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
         <label>نوع کالا<select value={kind} onChange={(event) => setKind(event.target.value as Product["kind"])}>
           <option value="simple">کالای ساده</option><option value="variable">کالای متغیر</option></select></label>
       </div>
-      <ImageField label="عکس کارت کالا" image={image} onChange={setImage} onBusy={changeBusy} onPreview={showPreview}/>
+      <ImageField label="عکس کارت کالا" image={image} onChange={url => {
+        if (url !== image) setImageAlt("");
+        setImage(url);
+      }} onBusy={changeBusy} onPreview={showPreview}/>
+      {image && <label>متن جایگزین عکس کارت کالا<input value={imageAlt} maxLength={250}
+        onChange={event => setImageAlt(event.target.value)}/></label>}
     </fieldset>
     <fieldset className="panel" disabled={pending || busy > 0}>
       <MediaEditor items={gallery} onChange={next => {

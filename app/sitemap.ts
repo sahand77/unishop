@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { db } from "@/lib/db";
+import { productUrl } from "@/lib/product-url";
 import { publicUrl } from "@/lib/public-url";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ]);
   return [
     { url: publicUrl("/") },
-    ...products.map(({ id }) => ({ url: publicUrl(`/products/${encodeURIComponent(id)}`) })),
+    ...products.map(({ id }) => ({ url: publicUrl(productUrl(id)) })),
     ...categories.map(({ id }) => ({ url: publicUrl(`/?category=${encodeURIComponent(id)}`) })),
   ];
 }

@@ -137,6 +137,9 @@ export function MediaEditor({ items,onChange,onBusy,onPreview }: {
             : <span className="upload-preview image-empty"><Video size={22}/></span>}
           <span>{label}</span>
         </button>
+        {item.kind === "image" && <input className="media-editor-alt" aria-label={`متن جایگزین ${label}`}
+          placeholder="متن جایگزین عکس" maxLength={250} value={item.alt ?? ""}
+          onChange={event => onChange(items.map(entry => entry === item ? { ...item,alt:event.target.value } : entry))}/>}
         <div className="media-editor-actions">
           <button className="icon-link danger" type="button" aria-label={`حذف فایل ${fa(index+1)}`}
             onClick={() => onChange(items.filter((entry) => entry.url !== item.url))}><Trash2 size={17}/></button>

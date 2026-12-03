@@ -232,6 +232,7 @@ details.variant { padding:6px 10px; }
 .media-editor-list li[data-drop-edge=before]::after { top:-6px; }
 .media-editor-list li[data-drop-edge=after]::after { bottom:-6px; }
 .media-editor-list .upload-preview { flex:none; }
+.media-editor-alt { flex:1; min-width:0; }
 .media-preview-trigger { display:flex; align-items:center; gap:10px; padding:0; border:0; background:none; color:var(--ink); text-align:start; border-radius:8px; }
 .media-preview-trigger:hover { color:var(--primary); }
 .admin-media-dialog { width:min(900px,calc(100% - 24px)); max-height:calc(100dvh - 24px); padding:14px; border:1px solid var(--line); border-radius:12px; color:var(--ink); background:white; }

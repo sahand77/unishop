@@ -13,6 +13,7 @@ import { db, closeDb } from "../lib/db";
 import { saveDiscount, suggestDiscountCode } from "../lib/discounts";
 import { saveCredential } from "../lib/integration-settings";
 import { migrate } from "../lib/migrations";
+import { productStructuredData } from "../lib/product-structured-data";
 import { initiate, recheck, resumePayment, verify } from "../lib/payment";
 import { rules, saveRule } from "../lib/shipping";
 
@@ -55,14 +56,16 @@ test("عکس باسلام قبل از ذخیرهٔ کالا کپی می‌شود
   process.env.UNISHOP_DATA_DIR = directory;
   try {
     const input = {
-      ...baseProduct, categoryId:"", image:source,
-      gallery:[{ kind:"image",url:source },{ kind:"video",url:video }],
+      ...baseProduct, categoryId:"", image:source, imageAlt:"  عکس اصلی کالا  ",
+      gallery:[{ kind:"image",url:source,alt:"نمای نزدیک کالا" },{ kind:"video",url:video }],
       offers:[{ ...baseOffer,id:randomUUID(),sku:randomUUID(),image:source }],
     };
     const id = await saveProduct(input);
     const saved = await product(id);
     assert.match(saved.image,/^\/uploads\/[a-f0-9]{36}\.png$/);
     assert.equal(saved.gallery[0].url,saved.image);
+    assert.equal(saved.imageAlt,"عکس اصلی کالا");
+    assert.deepEqual(saved.gallery[0],{ kind:"image",url:saved.image,alt:"نمای نزدیک کالا" });
     assert.equal(saved.gallery[1].url,video);
     assert.equal(saved.offers[0].image,saved.image);
     assert.deepEqual(await readFile(join(directory,"uploads",saved.image.split("/").at(-1)!)),png);
@@ -75,6 +78,34 @@ test("عکس باسلام قبل از ذخیرهٔ کالا کپی می‌شود
     else process.env.UNISHOP_DATA_DIR = previousDir;
     await rm(directory,{ recursive:true,force:true });
   }
+});
+
+test("دیتای ساختاریافتهٔ کالای متغیر قیمت، عکس و موجودی هر مدل را از پیشنهاد همان مدل می‌گیرد", async () => {
+  const id = await saveProduct({
+    ...baseProduct, kind:"variable", categoryId:"", image:"/demo/cover.jpg",
+    attributes:[{ id:"color",name:"رنگ",values:[{ id:"blue",name:"آبی" },{ id:"black",name:"مشکی" }] }],
+    offers:[
+      { ...baseOffer,id:randomUUID(),sku:randomUUID(),options:{ color:"blue" },salePrice:80000,image:"/demo/blue.jpg" },
+      { ...baseOffer,id:randomUUID(),sku:randomUUID(),options:{ color:"black" } },
+    ],
+  });
+  const item = await product(id);
+  const [blue,black] = item.offers;
+  await db().query("UPDATE offers SET reserved=stock WHERE id=$1",[black.id]);
+  const saved = await product(id);
+  const markup = productStructuredData(saved,saved.offers);
+  assert.ok("hasVariant" in markup && markup.hasVariant);
+  assert.equal(markup["@type"],"ProductGroup");
+  assert.equal(markup.productGroupID,id);
+  assert.deepEqual(markup.variesBy,["https://schema.org/color"]);
+  assert.equal(markup.hasVariant[0].sku,blue.sku);
+  assert.equal(markup.hasVariant[0].image,"http://127.0.0.1:3000/demo/blue.jpg");
+  assert.deepEqual(markup.hasVariant[0].offers,{
+    "@type":"Offer", url:`${markup.url}?offer=${blue.id}`, price:800000,priceCurrency:"IRR",
+    availability:"https://schema.org/InStock",
+  });
+  assert.equal(markup.hasVariant[1].image,"http://127.0.0.1:3000/demo/cover.jpg");
+  assert.equal(markup.hasVariant[1].offers.availability,"https://schema.org/OutOfStock");
 });
 
 async function inventory(stock = 1, categoryId = "") {

@@ -1,6 +1,7 @@
 import { verify } from "node:crypto";
 import { z } from "zod";
 import { db } from "./db";
+import { productUrl } from "./product-url";
 import { publicUrl } from "./public-url";
 import type { Product } from "./shared";
 
@@ -31,7 +32,7 @@ export const torobRequest = z.union([
 ]);
 
 export function offerUrl(productId: string, offerId: string) {
-  return publicUrl(`/products/${encodeURIComponent(productId)}?offer=${encodeURIComponent(offerId)}`);
+  return publicUrl(productUrl(productId,offerId));
 }
 
 type FeedRow = {
