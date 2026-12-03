@@ -2,6 +2,8 @@ import { lookup } from "node:dns";
 import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
+import { SocksProxyAgent } from "socks-proxy-agent";
 import { z } from "zod";
 
 const reserved = new BlockList();
@@ -29,20 +31,41 @@ const completion = z.object({
 
 export class AiConnectionError extends Error {}
 
+function aiProxyAgent(timeout: number) {
+  const value = process.env.AI_SOCKS_PROXY_URL?.trim();
+  if (!value) return false;
+
+  const url = URL.parse(value);
+  const invalidProxy = "مقدار AI_SOCKS_PROXY_URL باید یک نشانی معتبر با پروتکل socks5 باشد.";
+  // Resolve and validate the destination locally before passing its IP to the proxy.
+  if (!url || url.protocol !== "socks5:" || !url.hostname || url.port === "0" ||
+      (url.pathname && url.pathname !== "/") || url.search || url.hash) {
+    throw new AiConnectionError(invalidProxy);
+  }
+  try {
+    return new SocksProxyAgent(url, { timeout });
+  } catch {
+    throw new AiConnectionError(invalidProxy);
+  }
+}
+
 export async function testAiConnection(endpoint: string, model: string, apiKey: string) {
   const url = new URL(endpoint);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const invalidAddress = "آدرس سرویس هوش مصنوعی باید از طریق شبکهٔ عمومی قابل دسترسی باشد.";
   if (isIP(hostname) && !isPublicAddress(hostname)) throw new AiConnectionError(invalidAddress);
 
-  const signal = AbortSignal.timeout(15000);
+  const timeout = 15000;
+  const agent = aiProxyAgent(timeout);
+  const signal = AbortSignal.timeout(timeout);
   const payload = JSON.stringify({
     model,
     messages: [{ role: "user", content: "Reply with just the word OK." }],
   });
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const req = request(url, {
-      agent: false,
+      agent,
+      ...(agent && { checkServerIdentity: (_host, cert) => checkServerIdentity(hostname, cert) }),
       method: "POST",
       signal,
       headers: {
