@@ -155,5 +155,22 @@ export async function migrate() {
         FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name) EXECUTE FUNCTION torob_category_change();
       INSERT INTO schema_migrations VALUES (15);
     `);
+    if (!versions.has(16)) await client.query(`
+      ALTER TABLE torob_dispatch ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT false, ADD COLUMN token TEXT;
+      ALTER TABLE torob_dispatch ADD CHECK (NOT enabled OR token IS NOT NULL);
+      CREATE FUNCTION torob_is_enabled() RETURNS boolean LANGUAGE sql STABLE AS $$
+        SELECT enabled FROM torob_dispatch WHERE singleton
+      $$;
+      DROP TRIGGER torob_offer_change ON offers;
+      DROP TRIGGER torob_product_change ON products;
+      DROP TRIGGER torob_category_change ON categories;
+      CREATE TRIGGER torob_offer_change AFTER INSERT OR UPDATE ON offers FOR EACH ROW
+        WHEN (torob_is_enabled()) EXECUTE FUNCTION torob_track_offers();
+      CREATE TRIGGER torob_product_change AFTER UPDATE ON products FOR EACH ROW
+        WHEN (torob_is_enabled()) EXECUTE FUNCTION torob_track_offers();
+      CREATE TRIGGER torob_category_change AFTER UPDATE OF name ON categories FOR EACH ROW
+        WHEN (OLD.name IS DISTINCT FROM NEW.name AND torob_is_enabled()) EXECUTE FUNCTION torob_category_change();
+      INSERT INTO schema_migrations VALUES (16);
+    `);
   });
 }

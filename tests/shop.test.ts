@@ -540,12 +540,25 @@ test("لغو سفارش در انتظار بررسی، رزرو را یک‌با
 });
 import { dispatchTorobBatch } from "../lib/torob-worker";
 import { torobProducts, torobRequest } from "../lib/torob";
+import { pendingTorobOffers, saveTorobSettings } from "../lib/torob-settings";
 
 test("تغییر هم‌زمان موجودی هنگام ارسال به ترب در صف می‌ماند",async t => {
   const { id,offer } = await inventory();
   const input = { ...baseProduct,id,categoryId:"",offers:[{ ...offer,salePrice:75000 }] };
   await saveProduct(input);
   const lookup = { page_uniques:[offer.id] };
+  assert.deepEqual((await torobProducts(lookup)).products,[]);
+  assert.deepEqual((await pendingTorobOffers(1)).items,[]);
+  const keyDir = await mkdtemp(join(tmpdir(),"unishop-torob-"));
+  const previousDir = process.env.UNISHOP_DATA_DIR;
+  process.env.UNISHOP_DATA_DIR = keyDir;
+  t.after(async () => {
+    if (previousDir === undefined) delete process.env.UNISHOP_DATA_DIR;
+    else process.env.UNISHOP_DATA_DIR = previousDir;
+    await rm(keyDir,{ recursive:true,force:true });
+  });
+  assert.equal(await saveTorobSettings(true,"",false),false);
+  assert.equal(await saveTorobSettings(true,"test",false),true);
   const { products:[first] } = await torobProducts(lookup);
   assert.equal(first.current_price,75000);
   assert.equal(first.old_price,100000);
@@ -555,11 +568,12 @@ test("تغییر هم‌زمان موجودی هنگام ارسال به ترب 
   assert.ok((await torobProducts({ sort:"date_updated_desc",page:1 })).products.length);
   await db().query("UPDATE torob_offers SET pending=false WHERE offer_id<>$1",[offer.id]);
   const send = t.mock.method(globalThis,"fetch",async (_url: string,init: RequestInit) => {
+    assert.equal((init.headers as Record<string, string>).Authorization,"Bearer test");
     assert.deepEqual(JSON.parse(String(init.body)).items,[{ page_unique:offer.id,page_url:first.page_url }]);
     await db().query("UPDATE offers SET reserved=1 WHERE id=$1",[offer.id]);
     return Response.json({ message:"success" });
   });
-  await dispatchTorobBatch("test");
+  await dispatchTorobBatch();
   assert.equal(send.mock.callCount(),1);
   assert.equal((await db().query("SELECT pending FROM torob_offers WHERE offer_id=$1",[offer.id])).rows[0].pending,true);
   const { products:[reserved] } = await torobProducts(lookup);
@@ -567,8 +581,14 @@ test("تغییر هم‌زمان موجودی هنگام ارسال به ترب 
   assert.equal(reserved.availability,false);
   await saveProduct({ ...input,status:"draft" });
   assert.deepEqual((await torobProducts(lookup)).products,[]);
+  assert.equal((await pendingTorobOffers(1)).items[0].visible,false);
   send.mock.mockImplementation(async () => Response.json({ message:"success" }));
   await db().query("UPDATE torob_dispatch SET next_send=now()");
-  await dispatchTorobBatch("test");
+  await dispatchTorobBatch();
   assert.equal((await db().query("SELECT pending FROM torob_offers WHERE offer_id=$1",[offer.id])).rows[0].pending,false);
+  assert.equal(await saveTorobSettings(false,"",false),true);
+  await saveProduct(input);
+  assert.deepEqual((await pendingTorobOffers(1)).items,[]);
+  assert.equal(await saveTorobSettings(true,"",false),true);
+  assert.ok((await pendingTorobOffers(1)).items.some(item => item.offer_id === offer.id && item.visible));
 });

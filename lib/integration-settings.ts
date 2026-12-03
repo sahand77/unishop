@@ -11,7 +11,7 @@ function environmentCredential(integration: Integration) {
   return integration === "zarinpal" ? process.env.ZARINPAL_MERCHANT_ID : process.env.SMS_API_KEY;
 }
 
-async function smsEncryptionKey(create = false): Promise<Buffer> {
+async function integrationEncryptionKey(create = false): Promise<Buffer> {
   const directory = dataDir();
   const path = join(directory, "sms-encryption.key");
   try {
@@ -52,24 +52,28 @@ export async function readCredential(integration: Integration) {
   const stored = await storedCredential(integration);
   if (!stored) return environmentCredential(integration);
   if (integration === "zarinpal") return stored;
+  return decryptIntegrationSecret(stored);
+}
 
+export async function decryptIntegrationSecret(stored: string) {
   const [iv, tag, ciphertext] = stored.split(".").map(part => Buffer.from(part, "base64url"));
-  const decipher = createDecipheriv("aes-256-gcm", await smsEncryptionKey(), iv);
+  const decipher = createDecipheriv("aes-256-gcm", await integrationEncryptionKey(), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
 }
 
 export async function saveCredential(integration: Integration, credential: string) {
-  let value = credential;
-  if (integration === "sms") {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", await smsEncryptionKey(true), iv);
-    const ciphertext = Buffer.concat([cipher.update(credential, "utf8"), cipher.final()]);
-    value = [iv, cipher.getAuthTag(), ciphertext].map(part => part.toString("base64url")).join(".");
-  }
+  const value = integration === "sms" ? await encryptIntegrationSecret(credential) : credential;
 
   await db().query(`
     INSERT INTO store_settings (key, value) VALUES ($1, $2)
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
   `, [`integration_${integration}`, value]);
+}
+
+export async function encryptIntegrationSecret(credential: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", await integrationEncryptionKey(true), iv);
+  const ciphertext = Buffer.concat([cipher.update(credential, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), ciphertext].map(part => part.toString("base64url")).join(".");
 }

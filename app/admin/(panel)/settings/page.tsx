@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SmsTemplateForm } from "@/components/sms-template-form";
 import { lastSmsTest, smsEvents, smsTemplate } from "@/lib/sms-settings";
 import { HomeSeoForm, IntegrationForm, StoreEnamadForm, StoreFooterForm, StoreIdentityForm } from "@/components/admin-forms";
@@ -18,7 +19,10 @@ export default async function Settings() {
     Promise.all(smsEvents.map(smsTemplate)), lastSmsTest(),
   ]);
   return <div className="flow">
-    <h1>تنظیمات فروشگاه</h1>
+    <header className="section-head">
+      <h1>تنظیمات فروشگاه</h1>
+      <Link className="button" href="/admin/settings/torob">تنظیمات ترب</Link>
+    </header>
     <details className="panel settings-group" open>
       <summary>هویت فروشگاه</summary>
       <StoreIdentityForm name={name} logo={logo}/>
