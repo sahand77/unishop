@@ -1,12 +1,14 @@
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { publicUrl } from "@/lib/public-url";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowLeft, PackageCheck, ShieldCheck, ShoppingBag, Truck } from "lucide-react";
 import { ProductCards } from "@/components/product-cards";
 import { ProductPagination } from "@/components/product-pagination";
 import { categories,featuredProduct,parseProductPage,productPage } from "@/lib/catalog";
 import { categoryPath } from "@/lib/category-tree";
+import { isOptimizableProductImage } from "@/lib/product-media";
 import { defaultStoreDescription, defaultStoreTitle, homeSeo, storeName } from "@/lib/store-settings";
 
 export const dynamic = "force-dynamic";
@@ -98,7 +100,15 @@ export default async function Home(props: PageProps) {
         <Link className="button hero-button" href="/#products">دیدن محصولات <ArrowDownLeft size={18}/></Link>
       </div>
       {featured && <Link className="hero-photo" href={`/products/${featured.id}`}>
-        <img src={featured.image} alt={featured.title} fetchPriority="high"/>
+        <Image
+          src={featured.image}
+          alt={featured.title}
+          fill
+          sizes="(max-width: 650px) calc(100vw - 48px), (max-width: 1264px) calc(48vw - 44px), 563px"
+          loading="eager"
+          fetchPriority="high"
+          unoptimized={!isOptimizableProductImage(featured.image)}
+        />
         <span className="hero-photo-link"><ShoppingBag size={17}/> {featured.title} <ArrowLeft size={16}/></span>
       </Link>}
     </section>}

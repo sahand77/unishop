@@ -1,5 +1,12 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
+  images: {
+    localPatterns: [
+      { pathname: "/uploads/*.{jpg,jpeg,png,webp}", search: "" },
+      { pathname: "/demo/*.{jpg,jpeg,png,webp}", search: "" },
+    ],
+    maximumDiskCacheSize: 100 * 1024 * 1024,
+  },
   async redirects() {
     return [
       {
