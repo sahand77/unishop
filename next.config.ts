@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
+  poweredByHeader: false,
   images: {
     localPatterns: [
       { pathname: "/uploads/*.{jpg,jpeg,png,webp}", search: "" },

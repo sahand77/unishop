@@ -12,6 +12,7 @@ FROM base AS runtime
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && mkdir -p /app/data && chown node:node /app/data
+COPY --from=build /app/next.config.ts ./next.config.ts
 COPY --from=build --chown=node:node /app/.next ./.next
 COPY --from=build /app/public ./public
 COPY --from=build /app/lib ./lib
