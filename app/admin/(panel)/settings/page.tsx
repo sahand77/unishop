@@ -2,10 +2,11 @@ import Link from "next/link";
 import { AiSettingsForm } from "@/components/ai-settings-form";
 import { SmsTemplateForm } from "@/components/sms-template-form";
 import { lastSmsTest, smsEvents, smsTemplate } from "@/lib/sms-settings";
-import { HomeSeoForm, IntegrationForm, StoreEnamadForm, StoreFooterForm, StoreIdentityForm } from "@/components/admin-forms";
+import { DigipaySettingsForm, HomeSeoForm, IntegrationForm, StoreEnamadForm, StoreFooterForm, StoreIdentityForm } from "@/components/admin-forms";
 import { aiSettings } from "@/lib/ai-settings";
 import { requireAdmin } from "@/lib/auth";
 import { credentialSource } from "@/lib/integration-settings";
+import { digipayStatus } from "@/lib/digipay";
 import { defaultStoreDescription, defaultStoreTitle, homeSeo, storeEnamad, storeFooter, storeLogo, storeName } from "@/lib/store-settings";
 
 const smsLabels = {
@@ -16,8 +17,9 @@ const smsLabels = {
 
 export default async function Settings() {
   await requireAdmin();
-  const [name, logo, seo, footer, enamad, zarinpal, sms, templates, lastTest, ai] = await Promise.all([
-    storeName(), storeLogo(), homeSeo(), storeFooter(), storeEnamad(), credentialSource("zarinpal"), credentialSource("sms"),
+  const [name, logo, seo, footer, enamad, zarinpal, digipay, digipayAvailability, sms, templates, lastTest, ai] = await Promise.all([
+    storeName(), storeLogo(), homeSeo(), storeFooter(), storeEnamad(),
+    credentialSource("zarinpal"), credentialSource("digipay"), digipayStatus(), credentialSource("sms"),
     Promise.all(smsEvents.map(smsTemplate)), lastSmsTest(), aiSettings(),
   ]);
   return <div className="flow">
@@ -48,6 +50,11 @@ export default async function Settings() {
         <h2>درگاه زرین‌پال</h2>
         <p>این شناسه برای پرداخت واقعی استفاده می‌شود.</p>
         <IntegrationForm integration="zarinpal" source={zarinpal}/>
+      </section>
+      <section className="flow">
+        <h2>درگاه اقساطی دیجی‌پی</h2>
+        {digipayAvailability === "requires_https" && <p>گزینهٔ دیجی‌پی فعال است. برای پرداخت، نشانی بازگشت فروشگاه باید HTTPS باشد.</p>}
+        <DigipaySettingsForm source={digipay} enabled={digipayAvailability !== "disabled"}/>
       </section>
     </details>
     <details className="panel settings-group">

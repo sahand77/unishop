@@ -3,7 +3,7 @@ import { AmountInput } from "./amount-input";
 import { useActionState, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Save, Sparkles, Trash2 } from "lucide-react";
-import { previewBasalam, putCategory, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreIdentity, signIn } from "@/app/actions";
+import { previewBasalam, putCategory, putDigipaySettings, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreIdentity, signIn } from "@/app/actions";
 import { categoryOptions } from "@/lib/category-tree";
 import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
@@ -78,6 +78,32 @@ export function IntegrationForm({ integration, source }: { integration: Integrat
     <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">
       {payment ? "ذخیرهٔ شناسهٔ پذیرنده" : "ذخیرهٔ کلید پیامک"}
     </PendingSubmitButton>
+    {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
+      role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+  </form>;
+}
+
+export function DigipaySettingsForm({ source, enabled }: { source: CredentialSource; enabled: boolean }) {
+  const [feedback, action, pending] = useActionState(putDigipaySettings, { text: "" });
+  return <form action={action} className="flow" autoComplete="off">
+    <p>وضعیت ذخیرهٔ اطلاعات — {credentialStatus[source]}</p>
+    <fieldset className="flow" disabled={pending}>
+      <label>شناسهٔ کلاینت (Client ID)
+        <input name="clientId" required={source === "missing"} maxLength={256} dir="ltr" spellCheck={false}/>
+      </label>
+      <label>کلید محرمانهٔ کلاینت (Client Secret)
+        <input name="clientSecret" type="password" autoComplete="new-password" required={source === "missing"} maxLength={512} dir="ltr"/>
+      </label>
+      <label>نام کاربری وب‌سرویس
+        <input name="username" maxLength={256} dir="ltr" spellCheck={false}/>
+      </label>
+      <label>رمز عبور وب‌سرویس
+        <input name="password" type="password" autoComplete="new-password" maxLength={512} dir="ltr"/>
+      </label>
+      <label><input name="enabled" type="checkbox" defaultChecked={enabled}/> نمایش دیجی‌پی در ثبت سفارش</label>
+    </fieldset>
+    <p>اگر هنوز نام کاربری و رمز عبور وب‌سرویس را دریافت نکرده‌اید، می‌توانید شناسه و کلید محرمانه را ذخیره کنید.</p>
+    <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تنظیمات دیجی‌پی</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
   </form>;

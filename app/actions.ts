@@ -11,8 +11,9 @@ import { cancelOrder, cartAvailability, customerSchema, order, quote, reserveOrd
 import { db } from "@/lib/db";
 import { saveDiscount, suggestDiscountCode, type DiscountDraft } from "@/lib/discounts";
 import { parseEnamadEmbed } from "@/lib/enamad";
-import { saveCredential, type Integration } from "@/lib/integration-settings";
+import { readCredential, saveCredential, type Integration } from "@/lib/integration-settings";
 import { gatewayLink, initiate, paymentMode, recheck, resumePayment, verify, validateGateway } from "@/lib/payment";
+import { digipayStatus, reportDigipayDelivery } from "@/lib/digipay";
 import { saveRule } from "@/lib/shipping";
 import { homeSeoTag, saveHomeSeo, saveStoreEnamad, saveStoreFooter, saveStoreIdentity, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
 import { customerPaymentLabels, type Quote } from "@/lib/shared";
@@ -127,6 +128,31 @@ export async function putIntegration(integration: Integration, _previous: { text
   return { text: "تنظیمات سرویس ذخیره شد." };
 }
 
+export async function putDigipaySettings(_previous: { text: string; error?: boolean }, form: FormData) {
+  await requireAdmin();
+  const fields = z.object({
+    clientId: z.string().trim().min(1).max(256),
+    clientSecret: z.string().min(1).max(512),
+    username: z.string().trim().max(256),
+    password: z.string().max(512),
+  }).refine(({ username, password }) => Boolean(username) === Boolean(password));
+  const submitted = Object.fromEntries(["clientId", "clientSecret", "username", "password"].map(key => [key, form.get(key)]));
+  const enabled = form.get("enabled") === "on";
+  try {
+    const stored = await readCredential("digipay");
+    const values = Object.fromEntries(Object.entries(submitted).filter(([, value]) => value !== ""));
+    const parsed = fields.safeParse({ username: "", password: "", ...(stored ? JSON.parse(stored) : {}), ...values });
+    if (!parsed.success) return { text: "شناسه و کلید محرمانه را وارد کنید. نام کاربری و رمز عبور را با هم وارد کنید.", error: true };
+    if (enabled && !parsed.data.username) return { text: "برای فعال‌سازی دیجی‌پی، اطلاعات کامل وب‌سرویس را وارد کنید.", error: true };
+    await saveCredential("digipay", JSON.stringify({ ...parsed.data, enabled }));
+  } catch {
+    return { text: "تنظیمات دیجی‌پی ذخیره نشد. دوباره تلاش کنید.", error: true };
+  }
+  revalidatePath("/admin/settings");
+  revalidatePath("/checkout");
+  return { text: "تنظیمات دیجی‌پی ذخیره شد." };
+}
+
 export async function putCategory(_previous: { text: string; error?: boolean }, form: FormData) {
   await requireAdmin();
   try {
@@ -219,6 +245,15 @@ export async function retryPayment(id: string) {
   revalidatePath(`/admin/orders/${id}`);
 }
 
+export async function reportAdminDigipayDelivery(id: string) {
+  await requireAdmin();
+  const item = await order(id);
+  const reported = item && await reportDigipayDelivery(item).catch(() => false);
+  const path = `/admin/orders/${id}`;
+  revalidatePath(path);
+  redirect(reported ? path : `${path}?fulfillment=digipay_delivery_failed`);
+}
+
 export async function cancelAdminOrder(id: string) {
   await requireAdmin();
   const adminPath = `/admin/orders/${id}`;
@@ -252,7 +287,7 @@ const displayed = z.object({
 type CheckoutResult = { url: string; orderId: string } | { changed: Quote } | { error: string };
 
 export async function checkout(input: {
-  lines: unknown; customer: unknown; attempt: string; shown: unknown; discountCode?: unknown;
+  lines: unknown; customer: unknown; attempt: string; shown: unknown; discountCode?: unknown; provider?: unknown;
 }): Promise<CheckoutResult> {
   const customer = customerSchema.safeParse(input.customer);
   const shown = displayed.safeParse(input.shown);
@@ -260,10 +295,19 @@ export async function checkout(input: {
   if (!shown.success) return { error: "مبلغ سفارش معتبر نیست. هزینهٔ ارسال را دوباره محاسبه کنید." };
   if (!z.uuid().safeParse(input.attempt).success) return { error: "شناسهٔ ثبت سفارش معتبر نیست." };
   try {
-    const mode = paymentMode();
-    if (shown.data.total > 0) await validateGateway(mode);
+    if (input.provider !== undefined && input.provider !== "zarinpal" && input.provider !== "digipay") {
+      return { error: "روش پرداخت معتبر نیست." };
+    }
+    const provider = shown.data.total > 0 && input.provider === "digipay" ? "digipay" : "zarinpal";
+    const mode = provider === "digipay" ? "live" : paymentMode();
+    if (provider === "digipay") {
+      const status = await digipayStatus();
+      if (status === "disabled") return { error: "درگاه دیجی‌پی فعال نیست." };
+      if (status === "requires_https") return { error: "پرداخت دیجی‌پی به نشانی HTTPS فروشگاه نیاز دارد." };
+    }
+    if (provider === "zarinpal" && shown.data.total > 0) await validateGateway(mode);
     const result = await reserveOrder({ customerId: (await currentCustomer())?.id, lines: input.lines, customer: customer.data,
-      shown: shown.data, attempt: input.attempt, mode, discountCode: input.discountCode });
+      shown: shown.data, attempt: input.attempt, mode, provider, discountCode: input.discountCode });
     if (result.changed) return { changed: result.changed };
     const item = result.fresh && result.order.status === "pending" ? await initiate(result.order) : result.order;
     return { url: ["pending","review"].includes(item.status) ? gatewayLink(item) : `/orders/${item.id}?token=${item.secret}`, orderId: item.id };

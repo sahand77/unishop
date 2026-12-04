@@ -170,3 +170,24 @@
   .pdp-perks span { gap: 4px; }
   .pdp-perks svg { width: 16px; }
 }
+.checkout-payment { border: 0; margin: 0; min-inline-size: 0; padding: 0; }
+.checkout-payment legend { font-size: .92rem; font-weight: 700; padding: 0; margin-block-end: 8px; }
+.checkout-payment-options {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,120px),1fr)); gap: 8px;
+}
+.checkout-payment-option {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 7px 8px;
+  padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: white; cursor: pointer;
+}
+.checkout-payment-option:has(input:checked) { border-color: var(--primary); background: var(--mint); }
+.checkout-payment-option:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.checkout-payment-option:has(input:disabled) { cursor: default; }
+.checkout-payment-option:has(input:disabled:not(:checked)) { background: var(--surface-muted, #faf8f8); color: var(--muted); }
+.checkout-payment-option input[type="radio"] {
+  margin: 0; padding: 0; inline-size: 17px; block-size: 17px; min-height: 0; accent-color: var(--primary);
+}
+.checkout-payment-icon { color: var(--muted); }
+.checkout-payment-option:has(input:checked) .checkout-payment-icon { color: var(--primary); }
+.checkout-payment-text { grid-column: 1 / -1; display: grid; line-height: 1.5; }
+.checkout-payment-text small, .checkout-payment-note { color: var(--muted); font-size: .78rem; }
+.checkout-payment-note { margin-block-start: 6px; }

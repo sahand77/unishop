@@ -176,5 +176,13 @@ export async function migrate() {
       ALTER TABLE products ADD COLUMN image_alt TEXT NOT NULL DEFAULT '';
       INSERT INTO schema_migrations VALUES (17);
     `);
+    if (!versions.has(18)) await client.query(`
+      ALTER TABLE orders
+        ADD COLUMN payment_provider TEXT NOT NULL DEFAULT 'zarinpal' CHECK (payment_provider IN ('zarinpal','digipay')),
+        ADD COLUMN payment_redirect TEXT,
+        ADD COLUMN payment_tracking TEXT,
+        ADD COLUMN payment_delivered BOOLEAN NOT NULL DEFAULT false;
+      INSERT INTO schema_migrations VALUES (18);
+    `);
   });
 }

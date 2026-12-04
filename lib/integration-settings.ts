@@ -5,10 +5,12 @@ import { db } from "./db";
 import { dataDir } from "./uploads";
 
 export type Integration = "zarinpal" | "sms";
+type StoredIntegration = Integration | "digipay";
 export type CredentialSource = "panel" | "environment" | "missing";
 
-function environmentCredential(integration: Integration) {
-  return integration === "zarinpal" ? process.env.ZARINPAL_MERCHANT_ID : process.env.SMS_API_KEY;
+function environmentCredential(integration: StoredIntegration) {
+  if (integration === "zarinpal") return process.env.ZARINPAL_MERCHANT_ID;
+  if (integration === "sms") return process.env.SMS_API_KEY;
 }
 
 async function integrationEncryptionKey(create = false): Promise<Buffer> {
@@ -36,19 +38,19 @@ async function integrationEncryptionKey(create = false): Promise<Buffer> {
   }
 }
 
-async function storedCredential(integration: Integration) {
+async function storedCredential(integration: StoredIntegration) {
   const { rows: [setting] } = await db().query<{ value: string }>(
     "SELECT value FROM store_settings WHERE key = $1", [`integration_${integration}`],
   );
   return setting?.value;
 }
 
-export async function credentialSource(integration: Integration): Promise<CredentialSource> {
+export async function credentialSource(integration: StoredIntegration): Promise<CredentialSource> {
   if (await storedCredential(integration)) return "panel";
   return environmentCredential(integration) ? "environment" : "missing";
 }
 
-export async function readCredential(integration: Integration) {
+export async function readCredential(integration: StoredIntegration) {
   const stored = await storedCredential(integration);
   if (!stored) return environmentCredential(integration);
   if (integration === "zarinpal") return stored;
@@ -62,8 +64,8 @@ export async function decryptIntegrationSecret(stored: string) {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
 }
 
-export async function saveCredential(integration: Integration, credential: string) {
-  const value = integration === "sms" ? await encryptIntegrationSecret(credential) : credential;
+export async function saveCredential(integration: StoredIntegration, credential: string) {
+  const value = integration === "zarinpal" ? credential : await encryptIntegrationSecret(credential);
 
   await db().query(`
     INSERT INTO store_settings (key, value) VALUES ($1, $2)

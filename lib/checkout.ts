@@ -21,6 +21,7 @@ export type { Customer } from "./recipient";
 import type { Customer } from "./recipient";
 export type Status = keyof typeof paymentLabels;
 export type Mode = "sandbox" | "live" | "simulator";
+export type PaymentProvider = "zarinpal" | "digipay";
 type QuoteRow = {
   id: string; title: string; price: number; weight: number; image: string; available: number;
   category: string | null; attributes: string; options: string;
@@ -28,6 +29,7 @@ type QuoteRow = {
 export type Order = {
   customer_id: string | null; tracking_code: string | null; id: string; attempt: string; secret: string; customer: Customer; quote: Quote; amount: number;
   authority: string | null; merchant_id: string | null; mode: Mode; status: Status;
+  payment_provider: PaymentProvider; payment_redirect: string | null; payment_tracking: string | null; payment_delivered: boolean;
   fulfillment_status: FulfillmentStatus;
   reference: string | null; message: string | null; created: number; request_started: number;
 };
@@ -93,7 +95,7 @@ export async function quote(input: unknown, destination: unknown, city?: string,
 
 export function reserveOrder(input: {
   customerId?: string; lines: unknown; customer: Customer; attempt: string; discountCode?: unknown;
-  shown: Pick<Quote, "subtotal" | "shipping" | "total" | "discount">; mode: Mode;
+  shown: Pick<Quote, "subtotal" | "shipping" | "total" | "discount">; mode: Mode; provider?: PaymentProvider;
 }) {
   return transaction(async (client) => {
     const { rows:[existing] } = await client.query<OrderRow>("SELECT * FROM orders WHERE attempt=$1",[input.attempt]);
@@ -113,11 +115,11 @@ export function reserveOrder(input: {
     }
     const id = randomUUID();
     const { rows:[created] } = await client.query<OrderRow>(
-      `INSERT INTO orders (id,attempt,secret,customer,quote,amount,mode,status,created,request_started,customer_id,message)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11) RETURNING *`,
+      `INSERT INTO orders (id,attempt,secret,customer,quote,amount,mode,status,created,request_started,customer_id,message,payment_provider)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12) RETURNING *`,
       [id,input.attempt,randomBytes(32).toString("hex"),JSON.stringify(input.customer),
         JSON.stringify(pricing),pricing.total * 10,input.mode,noPayment ? "paid" : "pending",Date.now(),
-        input.customerId ?? null,noPayment ? "این سفارش نیازی به پرداخت نداشت." : null]);
+        input.customerId ?? null,noPayment ? "این سفارش نیازی به پرداخت نداشت." : null,input.provider ?? "zarinpal"]);
     return { order: readOrder(created), fresh: true } as const;
   });
 }
@@ -142,6 +144,7 @@ export function reopenPayment(id: string) {
 export function canCancelOrder(item: Order) {
   return item.fulfillment_status === "awaiting_confirmation"
     && (item.status === "failed" || (["pending", "review"].includes(item.status)
+      && item.payment_provider !== "digipay"
       && (item.mode !== "live" || !item.authority)));
 }
 

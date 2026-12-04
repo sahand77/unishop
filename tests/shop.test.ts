@@ -12,6 +12,7 @@ import { addresses, customerOrders } from "../lib/profile";
 import { db, closeDb } from "../lib/db";
 import { saveDiscount, suggestDiscountCode } from "../lib/discounts";
 import { saveCredential } from "../lib/integration-settings";
+import { digipayStatus, receiveDigipay } from "../lib/digipay";
 import { migrate } from "../lib/migrations";
 import { productStructuredData } from "../lib/product-structured-data";
 import { initiate, recheck, resumePayment, verify } from "../lib/payment";
@@ -481,6 +482,57 @@ test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ 
   await saveCredential("zarinpal", randomUUID());
   assert.equal((await verify(pending, "OK")).status, "paid");
   assert.deepEqual(sent, [merchant, merchant]);
+});
+
+test("دیجی‌پی مبلغ و شناسه را بررسی می‌کند و فقط یک بار موجودی را کم می‌کند", async t => {
+  const previousUrl = process.env.APP_URL;
+  const previousDir = process.env.UNISHOP_DATA_DIR;
+  const directory = await mkdtemp(join(tmpdir(), "unishop-digipay-"));
+  process.env.APP_URL = "https://shop.example";
+  process.env.UNISHOP_DATA_DIR = directory;
+  t.after(async () => {
+    process.env.APP_URL = previousUrl;
+    if (previousDir === undefined) delete process.env.UNISHOP_DATA_DIR;
+    else process.env.UNISHOP_DATA_DIR = previousDir;
+    await rm(directory, { recursive: true, force: true });
+  });
+  const credentials = { clientId: "example", clientSecret: "example", username: "example", password: "example" };
+  await saveCredential("digipay", JSON.stringify({ ...credentials, enabled: false }));
+  assert.equal(await digipayStatus(), "disabled");
+  await saveCredential("digipay", JSON.stringify({ ...credentials, enabled: true }));
+  process.env.APP_URL = "http://127.0.0.1:3000";
+  assert.equal(await digipayStatus(), "requires_https");
+  process.env.APP_URL = "https://shop.example";
+  assert.equal(await digipayStatus(), "ready");
+  const { id, lines } = await inventory();
+  const shown = await quote(lines, customer.province);
+  const item = (await reserveOrder({
+    customer, lines, shown, attempt: randomUUID(), mode: "live", provider: "digipay",
+  })).order!;
+  const trackingCode = "12345678912345678912345";
+  const calls = t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    if (url.pathname.endsWith("/oauth/token")) return Response.json({ access_token: "example" });
+    const body = JSON.parse(String(init.body));
+    assert.equal(body.providerId, item.id);
+    if (url.pathname.endsWith("/tickets/business")) {
+      assert.equal(body.amount, item.amount);
+      assert.equal(new URL(body.callbackUrl).pathname, "/payment/digipay/return");
+      return Response.json({ result: { status: 0 }, ticket: "v2:example", redirectUrl: "https://www.mydigipay.com/web-pay/tgs/v2:example" });
+    }
+    assert.equal(url.searchParams.get("type"), "13");
+    assert.equal(body.trackingCode, trackingCode);
+    return Response.json({ result: { status: 0 }, paymentGateway: 10, providerId: item.id, trackingCode, amount: item.amount });
+  });
+  const pending = await initiate(item);
+  assert.equal(pending.authority, "v2:example");
+  const callback = { result: "SUCCESS", providerId: item.id, trackingCode, amount: item.amount, type: 13 };
+  assert.equal((await receiveDigipay(pending, { ...callback, amount: 1 })).status, "pending");
+  assert.equal(calls.mock.callCount(), 2);
+  const results = await Promise.all([receiveDigipay(pending, callback), receiveDigipay(pending, callback)]);
+  assert.deepEqual(results.map(result => result.status), ["paid", "paid"]);
+  assert.equal((await order(item.id))?.reference, trackingCode);
+  assert.equal((await product(id))?.offers[0].stock, 0);
+  assert.equal((await product(id))?.offers[0].reserved, 0);
 });
 
 test("استعلام پرداخت واقعی فقط پس از نتیجهٔ قطعی رزرو را آزاد می‌کند", async (context) => {
