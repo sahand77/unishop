@@ -124,7 +124,7 @@ export async function putIntegration(integration: Integration, _previous: { text
   } catch {
     return { text: "تنظیمات سرویس ذخیره نشد. دوباره تلاش کنید.", error: true };
   }
-  revalidatePath("/admin/settings");
+  revalidatePath(integration === "sms" ? "/admin/settings/sms" : "/admin/settings/payments");
   return { text: "تنظیمات سرویس ذخیره شد." };
 }
 
@@ -148,7 +148,7 @@ export async function putDigipaySettings(_previous: { text: string; error?: bool
   } catch {
     return { text: "تنظیمات دیجی‌پی ذخیره نشد. دوباره تلاش کنید.", error: true };
   }
-  revalidatePath("/admin/settings");
+  revalidatePath("/admin/settings/payments");
   revalidatePath("/checkout");
   return { text: "تنظیمات دیجی‌پی ذخیره شد." };
 }

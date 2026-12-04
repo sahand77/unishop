@@ -29,7 +29,7 @@ export async function submitAiSettings(_previous: Feedback, form: FormData): Pro
     } catch {
       return { text: "ذخیرهٔ تنظیمات هوش مصنوعی انجام نشد.", error: true };
     }
-    revalidatePath("/admin/settings");
+    revalidatePath("/admin/settings/connections");
     return { text: "تنظیمات هوش مصنوعی ذخیره شد." };
   }
 

@@ -14,6 +14,7 @@ import type { ProductMedia } from "@/lib/product-media";
 import type { StoreFooterSettings } from "@/lib/store-settings";
 import { MediaEditor, MediaPreviewDialog, uploadMedia, type ShowMediaPreview } from "./media-editor";
 import { PendingButton, PendingSubmitButton } from "./pending-button";
+import { SettingsForm } from "./settings-navigation";
 import { ProductImage } from "./product-image";
 
 export function LoginForm() {
@@ -29,22 +30,22 @@ export function LoginForm() {
 export function StoreIdentityForm({ name, logo }: { name: string; logo: string }) {
   const [image, setImage] = useState(logo);
   const [uploading, setUploading] = useState(false);
-  const [feedback, action] = useActionState(putStoreIdentity, { text: "" });
-  return <form action={action} className="flow">
+  const [feedback, action, pending] = useActionState(putStoreIdentity, { text: "" });
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow">
     <label>نام فروشگاه<input key={name} name="name" dir="auto" required maxLength={60} defaultValue={name}/></label>
     <ImageField label="لوگوی وب‌سایت" image={image} onChange={setImage} onBusy={setUploading}/>
     <input type="hidden" name="logo" value={image}/>
     <PendingSubmitButton disabled={uploading} className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تغییرات</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-  </form>;
+  </SettingsForm>;
 }
 
 export function HomeSeoForm({ title, description, defaultTitle, defaultDescription }: {
   title: string; description: string; defaultTitle: string; defaultDescription: string;
 }) {
-  const [feedback, action] = useActionState(putHomeSeo, { text: "" });
-  return <form action={action} className="flow">
+  const [feedback, action, pending] = useActionState(putHomeSeo, { text: "" });
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow">
     <label>عنوان سئوی صفحهٔ اصلی
       <input key={title} name="homeSeoTitle" dir="auto" defaultValue={title} placeholder={defaultTitle}
         aria-describedby="home-seo-help"/>
@@ -57,7 +58,7 @@ export function HomeSeoForm({ title, description, defaultTitle, defaultDescripti
     <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تنظیمات سئو</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-  </form>;
+  </SettingsForm>;
 }
 
 const credentialStatus: Record<CredentialSource, string> = {
@@ -69,7 +70,7 @@ const credentialStatus: Record<CredentialSource, string> = {
 export function IntegrationForm({ integration, source }: { integration: Integration; source: CredentialSource }) {
   const [feedback, action, pending] = useActionState(putIntegration.bind(null, integration), { text: "" });
   const payment = integration === "zarinpal";
-  return <form action={action} className="flow">
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow">
     <p>وضعیت فعلی — {credentialStatus[source]}</p>
     <label>{payment ? "شناسهٔ پذیرنده (Merchant ID)" : "کلید API پیامک"}
       <input name="credential" type="password" autoComplete="new-password" spellCheck={false} dir="ltr"
@@ -80,12 +81,12 @@ export function IntegrationForm({ integration, source }: { integration: Integrat
     </PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-  </form>;
+  </SettingsForm>;
 }
 
 export function DigipaySettingsForm({ source, enabled }: { source: CredentialSource; enabled: boolean }) {
   const [feedback, action, pending] = useActionState(putDigipaySettings, { text: "" });
-  return <form action={action} className="flow" autoComplete="off">
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow" autoComplete="off">
     <p>وضعیت ذخیرهٔ اطلاعات — {credentialStatus[source]}</p>
     <fieldset className="flow" disabled={pending}>
       <label>شناسهٔ کلاینت (Client ID)
@@ -100,13 +101,13 @@ export function DigipaySettingsForm({ source, enabled }: { source: CredentialSou
       <label>رمز عبور وب‌سرویس
         <input name="password" type="password" autoComplete="new-password" maxLength={512} dir="ltr"/>
       </label>
-      <label><input name="enabled" type="checkbox" defaultChecked={enabled}/> نمایش دیجی‌پی در ثبت سفارش</label>
+      <label><input key={String(enabled)} name="enabled" type="checkbox" defaultChecked={enabled}/> نمایش دیجی‌پی در ثبت سفارش</label>
     </fieldset>
     <p>اگر هنوز نام کاربری و رمز عبور وب‌سرویس را دریافت نکرده‌اید، می‌توانید شناسه و کلید محرمانه را ذخیره کنید.</p>
     <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تنظیمات دیجی‌پی</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-  </form>;
+  </SettingsForm>;
 }
 
 export function StoreFooterForm({ settings }: { settings: StoreFooterSettings }) {
@@ -121,7 +122,7 @@ export function StoreFooterForm({ settings }: { settings: StoreFooterSettings })
     setLinks(items => items.map(item => item.id === id ? { ...item, ...patch } : item));
   }
 
-  return <form action={action} className="flow">
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow">
     <fieldset className="flow" disabled={pending}>
       <label>آدرس فروشگاه<textarea name="address" rows={3} maxLength={500} dir="auto" value={address}
         onChange={event => setAddress(event.target.value)}/></label>
@@ -150,13 +151,13 @@ export function StoreFooterForm({ settings }: { settings: StoreFooterSettings })
     <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…" disabled={uploads > 0}>ذخیرهٔ فوتر</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-  </form>;
+  </SettingsForm>;
 }
 
 export function StoreEnamadForm({ embed }: { embed: string }) {
   const [feedback, action, pending] = useActionState(putStoreEnamad, { text: "" });
   const [code, setCode] = useState(embed);
-  return <form action={action} className="flow">
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow">
     <label>کد اینماد<textarea name="enamad" rows={5} maxLength={enamadCodeLimit} dir="ltr"
       spellCheck={false} aria-describedby="enamad-help" value={code} disabled={pending}
       onChange={event => setCode(event.target.value)}/></label>
@@ -164,7 +165,7 @@ export function StoreEnamadForm({ embed }: { embed: string }) {
     <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ اینماد</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-  </form>;
+  </SettingsForm>;
 }
 
 export function CategoryForm({ category, parents, defaultParent = "" }: {

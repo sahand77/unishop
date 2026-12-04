@@ -22,6 +22,6 @@ export async function submitTorobSettings(_previous: { text: string; error?: boo
   } catch {
     return { text: "تنظیمات ترب ذخیره نشد. دوباره تلاش کنید.", error: true };
   }
-  revalidatePath("/admin/settings/torob");
+  revalidatePath("/admin/settings/connections");
   return { text: "تنظیمات ترب ذخیره شد." };
 }

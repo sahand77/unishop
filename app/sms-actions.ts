@@ -18,7 +18,7 @@ export async function submitSmsTemplate(event: SmsEvent, _previous: {text: strin
 
   if (intent === "save") {
     await saveSmsTemplate(event, { templateId, parameter, enabled: form.get("enabled") === "on" });
-    revalidatePath("/admin/settings");
+    revalidatePath("/admin/settings/sms");
     return { text: "تنظیمات قالب ذخیره شد." };
   }
 
@@ -36,6 +36,6 @@ export async function submitSmsTemplate(event: SmsEvent, _previous: {text: strin
     message = error instanceof SmsDeliveryError ? error.message : "ارتباط با سرویس پیامک برقرار نشد.";
   }
   await recordSmsTest({ at: new Date().toISOString(), event, accepted, message });
-  revalidatePath("/admin/settings");
+  revalidatePath("/admin/settings/sms");
   return { text: message, error: !accepted };
 }

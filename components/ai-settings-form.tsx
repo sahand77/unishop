@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { submitAiSettings } from "@/app/ai-settings-actions";
 import type { AiSettings } from "@/lib/ai-settings";
+import { SettingsForm } from "./settings-navigation";
 import { PendingSubmitButton } from "./pending-button";
 
 export function AiSettingsForm({ settings }: { settings: AiSettings }) {
@@ -19,7 +20,7 @@ export function AiSettingsForm({ settings }: { settings: AiSettings }) {
     return result;
   }, { text: "" });
 
-  return <form action={action} className="flow" aria-label="تنظیمات اتصال هوش مصنوعی">
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow" aria-label="تنظیمات اتصال هوش مصنوعی">
     <div className="form-grid">
       <label>آدرس endpoint
         <input name="endpoint" dir="ltr" type="url" required readOnly={pending} maxLength={2048} value={endpoint}
@@ -48,5 +49,5 @@ export function AiSettingsForm({ settings }: { settings: AiSettings }) {
     </div>
     <p className="muted">تست اتصال با مقادیر فعلی فرم یک پیام نمونه به مدل می‌فرستد و تنظیمات را ذخیره نمی‌کند.</p>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"} role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-  </form>;
+  </SettingsForm>;
 }
