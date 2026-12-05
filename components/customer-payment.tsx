@@ -10,6 +10,7 @@ export function CustomerPayment({ id, token = null }: { id: string; token?: stri
     <div className="editor-buttons">
       <PendingSubmitButton className="button" name="action" value="check" pendingLabel="در حال استعلام…">استعلام مجدد</PendingSubmitButton>
       <PendingSubmitButton className="button primary" name="action" value="pay" pendingLabel="در حال اتصال به درگاه…">پرداخت مجدد</PendingSubmitButton>
+      <PendingSubmitButton className="button danger" name="action" value="cancel" pendingLabel="در حال لغو…">لغو سفارش</PendingSubmitButton>
     </div>
     <span role="status">{pending ? "" : message}</span>
   </form>;

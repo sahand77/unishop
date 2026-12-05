@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { PoolClient } from "pg";
 import { db } from "./db";
 import { dataDir } from "./uploads";
 
@@ -38,8 +39,8 @@ async function integrationEncryptionKey(create = false): Promise<Buffer> {
   }
 }
 
-async function storedCredential(integration: StoredIntegration) {
-  const { rows: [setting] } = await db().query<{ value: string }>(
+async function storedCredential(integration: StoredIntegration, client: PoolClient | ReturnType<typeof db> = db()) {
+  const { rows: [setting] } = await client.query<{ value: string }>(
     "SELECT value FROM store_settings WHERE key = $1", [`integration_${integration}`],
   );
   return setting?.value;
@@ -50,8 +51,8 @@ export async function credentialSource(integration: StoredIntegration): Promise<
   return environmentCredential(integration) ? "environment" : "missing";
 }
 
-export async function readCredential(integration: StoredIntegration) {
-  const stored = await storedCredential(integration);
+export async function readCredential(integration: StoredIntegration, client?: PoolClient) {
+  const stored = await storedCredential(integration, client);
   if (!stored) return environmentCredential(integration);
   if (integration === "zarinpal") return stored;
   return decryptIntegrationSecret(stored);

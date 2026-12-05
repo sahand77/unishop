@@ -28,7 +28,7 @@ export type Attribute = { id: string; name: string; values: { id: string; name: 
 export type Category = { id: string; name: string; parentId: string | null };
 export type Offer = {
   id: string; options: Record<string, string>; price: number; salePrice: number | null; stock: number;
-  weight: number; sku: string; image: string; active: boolean; reserved: number;
+  weight: number; sku: string; image: string; active: boolean;
 };
 import type { ProductMedia } from "./product-media";
 

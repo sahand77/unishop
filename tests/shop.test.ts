@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { categories, product, productPage, saveCategory, saveProduct } from "../lib/catalog";
 import { categoryOptions, categoryPath, categoryTree } from "../lib/category-tree";
-import { cancelOrder, cartAvailability, order, quote, reserveOrder, settle } from "../lib/checkout";
+import { cancelOrder, cartAvailability, order, quote, createOrder, settle } from "../lib/checkout";
 import { Pool } from "pg";
 import { addresses, customerOrders } from "../lib/profile";
 import { db, closeDb } from "../lib/db";
@@ -92,7 +92,7 @@ test("دیتای ساختاریافتهٔ کالای متغیر قیمت، عک�
   });
   const item = await product(id);
   const [blue,black] = item.offers;
-  await db().query("UPDATE offers SET reserved=stock WHERE id=$1",[black.id]);
+  await db().query("UPDATE offers SET stock=0 WHERE id=$1",[black.id]);
   const saved = await product(id);
   const markup = productStructuredData(saved,saved.offers);
   assert.ok("hasVariant" in markup && markup.hasVariant);
@@ -134,7 +134,7 @@ test("قیمت با تخفیف ذخیره و در سبد و سفارش اعما�
     const shown = await quote(lines,customer.province,customer.city);
     assert.equal(shown.items[0].price,75000);
     assert.equal(shown.subtotal,75000);
-    const result = await reserveOrder({ lines,customer,shown,attempt:randomUUID(),mode:"simulator" });
+    const result = await createOrder({ lines,customer,shown,attempt:randomUUID(),mode:"simulator" });
     assert.ok(result.order);
     assert.equal(result.order.amount,800000);
     await saveProduct({ ...input,offers:[{ ...offer,salePrice:null }] });
@@ -157,9 +157,9 @@ test("صفحه‌بندی کالا پس از اعمال فیلترها و اول
     FROM generate_series(1,16) AS series(n)
     RETURNING id`,[category]);
   try {
-    await db().query(`INSERT INTO offers (id,product_id,options,combination,price,stock,reserved,weight,sku,image,active,archived)
-      SELECT $1 || '-offer-' || n, $1 || '-' || n, '{}', '', 100000, 1,
-        CASE WHEN n=13 THEN 1 ELSE 0 END, 150, $1 || '-sku-' || n, '',
+    await db().query(`INSERT INTO offers (id,product_id,options,combination,price,stock,weight,sku,image,active,archived)
+      SELECT $1 || '-offer-' || n, $1 || '-' || n, '{}', '', 100000,
+        CASE WHEN n=13 THEN 0 ELSE 1 END, 150, $1 || '-sku-' || n, '',
         CASE WHEN n=12 THEN 0 ELSE 1 END, CASE WHEN n=11 THEN 1 ELSE 0 END
       FROM generate_series(1,13) AS series(n) WHERE n IN (1,11,12,13)`,[category]);
     const first = await productPage(1,true,category,"کالای");
@@ -249,7 +249,7 @@ test("تعرفهٔ شهر بر تعرفهٔ استان و تعرفهٔ سراس�
     assert.equal(cityQuote.shipping,7500);
     assert.equal(otherCityQuote.shipping,15000);
     assert.equal((await quote(item.lines,"البرز","کرج")).shipping,7500);
-    const result = await reserveOrder({ lines:item.lines,customer,shown:otherCityQuote,attempt:randomUUID(),mode:"sandbox" });
+    const result = await createOrder({ lines:item.lines,customer,shown:otherCityQuote,attempt:randomUUID(),mode:"sandbox" });
     assert.equal(result.changed?.shipping,cityQuote.shipping);
     const saved = (await rules()).find(rule => rule.id === id)!;
     assert.deepEqual(saved.provinces,["البرز"]);
@@ -282,19 +282,19 @@ test("کد تخفیف در ثبت سفارش دوباره بررسی می‌شو
   assert.equal(initial.total, initial.subtotal + initial.shipping - 10000);
   const attempt = { lines, customer, discountCode: code, attempt: randomUUID(), mode: "simulator" as const };
   await saveDiscount({ ...discount, pricing: { kind: "fixed", value: 25000 } }, true);
-  const changed = await reserveOrder({ ...attempt, shown: initial });
+  const changed = await createOrder({ ...attempt, shown: initial });
   assert.deepEqual(changed.changed?.discount, { code, amount: 25000 });
   assert.ok(changed.changed);
 
-  const reserved = await reserveOrder({ ...attempt, shown: changed.changed });
-  assert.ok(reserved.order);
-  assert.equal(reserved.order.amount, changed.changed.total * 10);
+  const placed = await createOrder({ ...attempt, shown: changed.changed });
+  assert.ok(placed.order);
+  assert.equal(placed.order.amount, changed.changed.total * 10);
   await saveDiscount({ ...discount, active: false }, true);
-  assert.deepEqual((await order(reserved.order.id))?.quote.discount, { code, amount: 25000 });
-  const retried = await reserveOrder({ ...attempt, shown: changed.changed });
-  assert.equal(retried.order?.id, reserved.order.id);
+  assert.deepEqual((await order(placed.order.id))?.quote.discount, { code, amount: 25000 });
+  const retried = await createOrder({ ...attempt, shown: changed.changed });
+  assert.equal(retried.order?.id, placed.order.id);
   const other = await inventory();
-  await assert.rejects(() => reserveOrder({ ...attempt, lines: other.lines, attempt: randomUUID(), shown: initial }), /غیرفعال/);
+  await assert.rejects(() => createOrder({ ...attempt, lines: other.lines, attempt: randomUUID(), shown: initial }), /غیرفعال/);
 });
 
 test("تخفیف ثابت حداکثر به اندازهٔ جمع کالاهاست و سفارش صفر تومانی موجودی را کم می‌کند", async () => {
@@ -308,12 +308,12 @@ test("تخفیف ثابت حداکثر به اندازهٔ جمع کالاهاس
     assert.equal(shown.discount?.amount, shown.subtotal);
     assert.equal(shown.total, 0);
     const input = { lines, customer, shown, discountCode: code, attempt: randomUUID(), mode: "simulator" as const };
-    const result = await reserveOrder(input);
+    const result = await createOrder(input);
     assert.equal(result.order?.status, "paid");
     assert.equal(result.order?.authority, null);
-    assert.equal((await reserveOrder(input)).order?.id, result.order?.id);
-    const { rows: [stock] } = await db().query("SELECT stock, reserved FROM offers WHERE id=$1", [offer.id]);
-    assert.deepEqual(stock, { stock: 1, reserved: 0 });
+    assert.equal((await createOrder(input)).order?.id, result.order?.id);
+    const { rows: [stock] } = await db().query("SELECT stock FROM offers WHERE id=$1", [offer.id]);
+    assert.deepEqual(stock, { stock: 1 });
   } finally {
     await db().query("DELETE FROM shipping WHERE id=$1", [id]);
   }
@@ -334,12 +334,12 @@ test("حداقل جمع کالاها و سقف تخفیف درصدی هنگام 
   const input = { lines: [{ ...lines[0], quantity: 3 }], customer, shown, discountCode: code,
     attempt: randomUUID(), mode: "simulator" as const };
   await saveDiscount({ ...discount, maxDiscount: 30000 }, true);
-  const changed = await reserveOrder(input);
+  const changed = await createOrder(input);
   assert.equal(changed.changed?.discount?.amount, 30000);
   assert.equal(changed.changed?.total, shown.total + 20000);
 
   await saveDiscount({ ...discount, pricing: { kind: "fixed", value: 60000 }, minSubtotal: 310000 }, true);
-  await assert.rejects(() => reserveOrder(input), /جمع کالاهای سبد باید حداقل/);
+  await assert.rejects(() => createOrder(input), /جمع کالاهای سبد باید حداقل/);
   await saveDiscount({ ...discount, pricing: { kind: "fixed", value: 60000 } }, true);
   assert.equal((await getQuote(3)).discount?.amount, 60000);
 });
@@ -378,54 +378,51 @@ test("گالری مرتب ذخیره می‌شود و فرم قدیمی آن ر�
   await assert.rejects(() => saveProduct({ ...legacy,gallery:[{ kind:"image",url:"/demo/example.mp4" }] }));
 });
 
-test("تأیید مبلغ جدید، رزرو آخرین واحد، و تأیید تکراری پرداخت", async () => {
+test("تأیید مبلغ جدید و کسر موجودی فقط یک بار پس از پرداخت", async () => {
   const a = await inventory();
   const shown = await quote(a.lines,"تهران");
   const attempt = randomUUID();
   const input = { lines:a.lines,customer,shown,attempt,mode:"simulator" as const };
-  const stale = await reserveOrder({ ...input,shown:{ ...shown,total:shown.total-1 } });
+  const stale = await createOrder({ ...input,shown:{ ...shown,total:shown.total-1 } });
   assert.equal(stale.changed?.total,shown.total);
-  assert.equal((await product(a.id))!.offers[0].reserved,0);
-  const reserved = await reserveOrder(input);
-  assert.ok(reserved.order);
-  assert.equal(reserved.order.amount,shown.total*10);
-  assert.equal((await reserveOrder(input)).order?.id,reserved.order.id);
-  await assert.rejects(() => reserveOrder({ ...input,attempt:randomUUID() }),/موجودی/);
-  const held = (await product(a.id))!;
-  await assert.rejects(() => saveProduct({ ...held,offers:[{ ...a.offer,stock:0 }] }),/رزرو/);
-  const pending = await initiate(reserved.order);
+  const placed = await createOrder(input);
+  assert.ok(placed.order);
+  assert.equal(placed.order.amount,shown.total*10);
+  assert.equal((await createOrder(input)).order?.id,placed.order.id);
+  assert.equal((await product(a.id))!.offers[0].stock,1);
+  const pending = await initiate(placed.order);
   assert.equal((await verify(pending,"OK")).status,"paid");
   assert.equal((await verify(pending,"OK")).status,"paid");
   assert.equal((await verify(pending,"NOK")).status,"paid");
+  assert.equal(await cancelOrder(pending.id), false);
+  await assert.rejects(() => createOrder({ ...input,attempt:randomUUID() }),/موجودی/);
   assert.equal((await product(a.id))!.offers[0].stock,0);
-  assert.equal((await product(a.id))!.offers[0].reserved,0);
 });
 
 test("دو تراکنش هم‌زمان برای آخرین واحد رقابت می‌کنند", async () => {
   const item = await inventory();
   const shown = await quote(item.lines,"تهران");
   const input = { lines:item.lines,customer,shown,mode:"simulator" as const };
-  const outcomes = await Promise.allSettled([randomUUID(),randomUUID()].map((attempt) =>
-    reserveOrder({ ...input,attempt })));
-  const accepted = outcomes.filter((result) => result.status === "fulfilled");
-  const rejected = outcomes.find((result) => result.status === "rejected");
-  assert.equal(accepted.length,1);
-  assert.match(String(rejected?.reason),/موجودی/);
-  assert.equal((await product(item.id))!.offers[0].reserved,1);
+  const created = await Promise.all([randomUUID(),randomUUID()].map(attempt => createOrder({ ...input,attempt })));
+  assert.equal((await product(item.id))!.offers[0].stock,1);
+  const payments = await Promise.all(created.map(result => initiate(result.order!)));
+  const paid = await Promise.all(payments.map(payment => verify(payment,"OK")));
+  assert.deepEqual(paid.map(payment => payment.status), ["paid","paid"]);
+  assert.equal(paid.filter(payment => payment.message?.includes("کمبود")).length,1);
+  assert.equal((await product(item.id))!.offers[0].stock,0);
 
   const concurrent = await inventory();
   const attempt = randomUUID();
   const duplicate = { ...input,lines:concurrent.lines,attempt };
-  const [first,second] = await Promise.all([reserveOrder(duplicate),reserveOrder(duplicate)]);
+  const [first,second] = await Promise.all([createOrder(duplicate),createOrder(duplicate)]);
   assert.ok(first.order);
   assert.equal(first.order.id,second.order?.id);
-  assert.equal((await product(concurrent.id))!.offers[0].reserved,1);
 });
 
-test("قطع ارتباط درگاه و آزاد کردن موجودی پس از لغو قطعی", async (context) => {
+test("قطع ارتباط درگاه و حفظ موجودی پس از لغو قطعی", async (context) => {
   const a = await inventory();
   const shown = await quote(a.lines,"تهران");
-  const reserved = (await reserveOrder({ lines:a.lines,customer,shown,attempt:randomUUID(),mode:"sandbox" })).order!;
+  const placed = (await createOrder({ lines:a.lines,customer,shown,attempt:randomUUID(),mode:"sandbox" })).order!;
   let stage = 0;
   context.mock.method(globalThis,"fetch",async (_url: string, init: RequestInit) => {
     const payload = JSON.parse(String(init.body));
@@ -437,25 +434,21 @@ test("قطع ارتباط درگاه و آزاد کردن موجودی پس از
     if (stage === 3) throw new Error("timeout");
     return Response.json({ errors:{ code:-51 } });
   });
-  assert.equal((await initiate(reserved)).status,"review");
-  assert.equal((await product(a.id))!.offers[0].reserved,1);
-  const pending = await recheck((await order(reserved.id))!);
+  assert.equal((await initiate(placed)).status,"review");
+  const pending = await recheck((await order(placed.id))!);
   assert.equal(pending.authority,"sample-authority");
   assert.equal((await verify(pending,"OK")).status,"review");
-  assert.equal((await product(a.id))!.offers[0].reserved,1);
-  const canceled = await verify((await order(reserved.id))!,"NOK");
+  const canceled = await verify((await order(placed.id))!,"NOK");
   assert.equal(canceled.status,"canceled");
   assert.equal(canceled.fulfillment_status,"canceled");
   assert.equal((await resumePayment(canceled)).authority,pending.authority);
   assert.equal((await verify(pending,"OK")).status,"canceled");
-  assert.equal((await product(a.id))!.offers[0].reserved,0);
   assert.equal((await product(a.id))!.offers[0].stock,1);
 
-  await db().query("UPDATE orders SET fulfillment_status='awaiting_confirmation' WHERE id=$1",[reserved.id]);
+  await db().query("UPDATE orders SET fulfillment_status='awaiting_confirmation' WHERE id=$1",[placed.id]);
   await db().query("DELETE FROM schema_migrations WHERE version=14");
   await migrate();
-  assert.equal((await order(reserved.id))!.fulfillment_status,"canceled");
-  assert.equal((await product(a.id))!.offers[0].reserved,0);
+  assert.equal((await order(placed.id))!.fulfillment_status,"canceled");
 });
 
 test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ اولیه تأیید می‌شود", async (context) => {
@@ -467,20 +460,27 @@ test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ 
   await saveCredential("zarinpal", merchant);
   const { lines } = await inventory();
   const shown = await quote(lines, "تهران");
-  const reserved = (await reserveOrder({ lines, customer, shown, attempt: randomUUID(), mode: "live" })).order!;
+  const placed = (await createOrder({ lines, customer, shown, attempt: randomUUID(), mode: "live" })).order!;
   const sent: string[] = [];
+  const gatewayStarted = Promise.withResolvers<void>();
+  const gatewayResponse = Promise.withResolvers<Response>();
   context.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     const payload = JSON.parse(String(init.body));
     sent.push(payload.merchant_id);
-    return url.endsWith("/request.json")
-      ? Response.json({ data: { code: 100, authority: "merchant-rotation-test" } })
-      : Response.json({ data: { code: 100, ref_id: 12345 } });
+    if (url.endsWith("/request.json")) return Response.json({ data: { code: 100, authority: "merchant-rotation-test" } });
+    gatewayStarted.resolve();
+    return gatewayResponse.promise;
   });
 
-  const pending = await initiate(reserved);
+  const pending = await initiate(placed);
   assert.equal(pending.authority, "merchant-rotation-test");
   await saveCredential("zarinpal", randomUUID());
-  assert.equal((await verify(pending, "OK")).status, "paid");
+  const verified = verify(pending, "OK");
+  await gatewayStarted.promise;
+  const canceled = cancelOrder(pending.id, "customer");
+  gatewayResponse.resolve(Response.json({ data: { code: 100, ref_id: 12345 } }));
+  assert.equal((await verified).status, "paid");
+  assert.equal(await canceled, false);
   assert.deepEqual(sent, [merchant, merchant]);
 });
 
@@ -506,7 +506,7 @@ test("دیجی‌پی مبلغ و شناسه را بررسی می‌کند و ف
   assert.equal(await digipayStatus(), "ready");
   const { id, lines } = await inventory();
   const shown = await quote(lines, customer.province);
-  const item = (await reserveOrder({
+  const item = (await createOrder({
     customer, lines, shown, attempt: randomUUID(), mode: "live", provider: "digipay",
   })).order!;
   const trackingCode = "12345678912345678912345";
@@ -524,7 +524,18 @@ test("دیجی‌پی مبلغ و شناسه را بررسی می‌کند و ف
     return Response.json({ result: { status: 0 }, paymentGateway: 10, providerId: item.id, trackingCode, amount: item.amount });
   });
   const pending = await initiate(item);
+  assert.equal((await product(id))?.offers[0].stock, 1);
   assert.equal(pending.authority, "v2:example");
+  const unpaid = (await createOrder({
+    customer, lines, shown, attempt: randomUUID(), mode: "live", provider: "digipay",
+  })).order!;
+  await db().query("UPDATE orders SET authority='v2:failed' WHERE id=$1", [unpaid.id]);
+  const failed = await receiveDigipay((await order(unpaid.id))!, {
+    result: "FAILURE", providerId: unpaid.id, amount: unpaid.amount, type: 13,
+  });
+  assert.equal(failed.status, "failed");
+  assert.equal(await cancelOrder(failed.id, "customer"), true);
+  assert.equal((await product(id))?.offers[0].stock, 1);
   const callback = { result: "SUCCESS", providerId: item.id, trackingCode, amount: item.amount, type: 13 };
   assert.equal((await receiveDigipay(pending, { ...callback, amount: 1 })).status, "pending");
   assert.equal(calls.mock.callCount(), 2);
@@ -532,10 +543,9 @@ test("دیجی‌پی مبلغ و شناسه را بررسی می‌کند و ف
   assert.deepEqual(results.map(result => result.status), ["paid", "paid"]);
   assert.equal((await order(item.id))?.reference, trackingCode);
   assert.equal((await product(id))?.offers[0].stock, 0);
-  assert.equal((await product(id))?.offers[0].reserved, 0);
 });
 
-test("استعلام پرداخت واقعی فقط پس از نتیجهٔ قطعی رزرو را آزاد می‌کند", async (context) => {
+test("استعلام پرداخت واقعی و لغو سفارش پس از پاسخ درگاه", async (context) => {
   const originalAppUrl = process.env.APP_URL;
   process.env.APP_URL = "https://shop.example";
   context.after(() => { process.env.APP_URL = originalAppUrl; });
@@ -544,7 +554,7 @@ test("استعلام پرداخت واقعی فقط پس از نتیجهٔ قط�
   await saveCredential("zarinpal", merchant);
   const { id, lines } = await inventory();
   const shown = await quote(lines, customer.province);
-  const reserved = (await reserveOrder({ lines, customer, shown, attempt: randomUUID(), mode: "live" })).order!;
+  const placed = (await createOrder({ lines, customer, shown, attempt: randomUUID(), mode: "live" })).order!;
   let gatewayStatus = "IN_BANK";
   const fetchPayment = context.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     const payload = JSON.parse(String(init.body));
@@ -554,21 +564,18 @@ test("استعلام پرداخت واقعی فقط پس از نتیجهٔ قط�
     return Response.json({ data: { code: 100, status: gatewayStatus } });
   });
 
-  const pending = await initiate(reserved);
+  const pending = await initiate(placed);
   const inBank = await recheck(pending);
   assert.equal(inBank.status, "review");
-  assert.equal(await cancelOrder(pending.id), false);
-  assert.equal((await product(id))!.offers[0].reserved, 1);
+  assert.equal((await product(id))!.offers[0].stock, 1);
 
   gatewayStatus = "FAILED";
   const results = await Promise.all([recheck(inBank), recheck(inBank)]);
   assert.deepEqual(results.map(item => item.status), ["failed", "failed"]);
   assert.equal(fetchPayment.mock.callCount(), 4);
-  assert.equal((await product(id))!.offers[0].reserved, 0);
 
   assert.equal(await cancelOrder(pending.id), true);
   assert.equal((await order(pending.id))!.fulfillment_status, "canceled");
-  assert.equal((await product(id))!.offers[0].reserved, 0);
   assert.equal((await product(id))!.offers[0].stock, 1);
 });
 
@@ -579,20 +586,20 @@ test("سفارش و آدرس فقط برای حساب مالک نمایش داد
   await db().query("INSERT INTO customer_addresses(id,customer_id,recipient) VALUES ($1,$2,$3)", [randomUUID(),buyer,savedRecipient]);
   const { lines } = await inventory(2);
   const input = { lines, customer, shown: await quote(lines,customer.province), attempt: randomUUID(), mode: "sandbox" as const };
-  const placed = await reserveOrder({ ...input, customerId: buyer });
-  await reserveOrder({ ...input, attempt: randomUUID() });
+  const placed = await createOrder({ ...input, customerId: buyer });
+  await createOrder({ ...input, attempt: randomUUID() });
   assert.deepEqual((await customerOrders(buyer)).map(({id, recipient}) => ({id, recipient})),
     [{id: placed.order!.id, recipient: customer}]);
   assert.deepEqual(await customerOrders(recipient), []);
   assert.deepEqual((await addresses(buyer))[0].recipient, savedRecipient);
   assert.deepEqual(await addresses(recipient), []);
-  await assert.rejects(() => reserveOrder({ ...input, customerId: recipient }));
+  await assert.rejects(() => createOrder({ ...input, customerId: recipient }));
 });
 
 test("پرداخت مجدد پس از خطای پرداخت و بازگشت دیرهنگام پرداخت قبلی", async () => {
   const a = await inventory();
   const shown = await quote(a.lines, customer.province);
-  const placed = await reserveOrder({ lines: a.lines, customer, shown, attempt: randomUUID(), mode: "simulator" });
+  const placed = await createOrder({ lines: a.lines, customer, shown, attempt: randomUUID(), mode: "simulator" });
   const first = await initiate(placed.order!);
   const failed = await settle(first.id, "failed", "پرداخت تکمیل نشد.", null, first);
   await Promise.all([resumePayment(failed), resumePayment(failed)]);
@@ -600,32 +607,27 @@ test("پرداخت مجدد پس از خطای پرداخت و بازگشت دی
   assert.ok(next.authority);
   assert.notEqual(next.authority, first.authority);
   assert.equal((await verify(first, "OK")).status, "pending");
-  assert.equal((await product(a.id))!.offers[0].reserved, 1);
   const paid = await verify(next, "OK");
   assert.equal((await resumePayment(paid)).status, "paid");
   assert.equal((await product(a.id))!.offers[0].stock, 0);
 });
 
-test("لغو سفارش در انتظار بررسی، رزرو را یک‌بار آزاد می‌کند و پرداخت دوباره فعال نمی‌شود", async () => {
+test("لغو سفارش در انتظار بررسی موجودی را تغییر نمی‌دهد و پرداخت دوباره فعال نمی‌شود", async () => {
   const item = await inventory();
   const shown = await quote(item.lines, customer.province);
-  const placed = await reserveOrder({ lines: item.lines, customer, shown, attempt: randomUUID(), mode: "simulator" });
+  const placed = await createOrder({ lines: item.lines, customer, shown, attempt: randomUUID(), mode: "simulator" });
   const pending = await initiate(placed.order!);
   const review = await verify(pending);
   assert.equal(review.status, "review");
 
-  await db().query("UPDATE orders SET mode='live' WHERE id=$1", [review.id]);
-  assert.equal(await cancelOrder(review.id), false);
-  assert.equal((await product(item.id))!.offers[0].reserved, 1);
-  await db().query("UPDATE orders SET mode='simulator' WHERE id=$1", [review.id]);
-
-  assert.deepEqual(await Promise.all([cancelOrder(review.id), cancelOrder(review.id)]), [true, true]);
+  assert.deepEqual(await Promise.all([cancelOrder(review.id, "customer"), cancelOrder(review.id, "customer")]), [true, true]);
   const canceled = (await order(review.id))!;
   assert.equal(canceled.fulfillment_status, "canceled");
+  assert.equal(canceled.message, "سفارش توسط مشتری لغو شد.");
   assert.equal((await verify(review, "OK")).status, "canceled");
   assert.equal((await resumePayment(canceled)).status, "canceled");
-  const { stock, reserved } = (await product(item.id))!.offers[0];
-  assert.deepEqual({ stock, reserved }, { stock: 1, reserved: 0 });
+  const { stock } = (await product(item.id))!.offers[0];
+  assert.deepEqual({ stock }, { stock: 1 });
 });
 import { dispatchTorobBatch } from "../lib/torob-worker";
 import { torobProducts, torobRequest } from "../lib/torob";
@@ -659,15 +661,15 @@ test("تغییر هم‌زمان موجودی هنگام ارسال به ترب 
   const send = t.mock.method(globalThis,"fetch",async (_url: string,init: RequestInit) => {
     assert.equal((init.headers as Record<string, string>).Authorization,"Bearer test");
     assert.deepEqual(JSON.parse(String(init.body)).items,[{ page_unique:offer.id,page_url:first.page_url }]);
-    await db().query("UPDATE offers SET reserved=1 WHERE id=$1",[offer.id]);
+    await db().query("UPDATE offers SET stock=0 WHERE id=$1",[offer.id]);
     return Response.json({ message:"success" });
   });
   await dispatchTorobBatch();
   assert.equal(send.mock.callCount(),1);
   assert.equal((await db().query("SELECT pending FROM torob_offers WHERE offer_id=$1",[offer.id])).rows[0].pending,true);
-  const { products:[reserved] } = await torobProducts(lookup);
-  assert.equal(reserved.current_price,0);
-  assert.equal(reserved.availability,false);
+  const { products:[soldOut] } = await torobProducts(lookup);
+  assert.equal(soldOut.current_price,0);
+  assert.equal(soldOut.availability,false);
   await saveProduct({ ...input,status:"draft" });
   assert.deepEqual((await torobProducts(lookup)).products,[]);
   assert.equal((await pendingTorobOffers(1)).items[0].visible,false);

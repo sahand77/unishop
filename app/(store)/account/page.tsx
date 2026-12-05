@@ -1,3 +1,4 @@
+import { ClearPaidCart } from "@/components/store-interactions";
 import { CustomerPayment } from "@/components/customer-payment";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, ImageOff, MapPin, Package, ShoppingBag } from "lucide-react";
@@ -85,6 +86,7 @@ export default async function AccountPage({searchParams}: {searchParams: Promise
             {customerPaymentLabels[order.status]}
           </span>}
         </footer>
+        {order.status === "paid" && <ClearPaidCart orderId={order.id} customerId={customer.id}/>}
         {order.status !== "paid" && order.fulfillment_status !== "canceled" && <div className={styles.paymentActions}>
           <CustomerPayment id={order.id}/>
         </div>}

@@ -89,7 +89,7 @@ export async function torobProducts(input: z.infer<typeof torobRequest>) {
       coalesce((SELECT json_agg(r) FROM (
         SELECT o.id,o.product_id,p.title,p.attributes,o.options,p.description,p.image AS cover,o.image,p.gallery,
           (SELECT name FROM categories WHERE id=p.category_id) AS category,o.price,o.sale_price,
-          o.stock > o.reserved AS available,t.added,t.changed
+          o.stock > 0 AS available,t.added,t.changed
         ${from} ORDER BY ${order} ${limited ? "LIMIT " + (cursorMode ? 101 : 100) + " OFFSET " + ((page-1)*100) : ""}
       ) r),'[]') AS items`,args);
   const { items,total } = result.rows[0];

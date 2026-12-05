@@ -7,7 +7,7 @@ import { basalamDraft, basalamId, productReels } from "@/lib/basalam";
 import { currentCustomer } from "@/lib/customer-auth";
 import { login, logout, requireAdmin } from "@/lib/auth";
 import { saveCategory, saveProduct } from "@/lib/catalog";
-import { cancelOrder, cartAvailability, customerSchema, order, quote, reserveOrder } from "@/lib/checkout";
+import { cancelOrder, cartAvailability, customerSchema, order, quote, createOrder } from "@/lib/checkout";
 import { db } from "@/lib/db";
 import { saveDiscount, suggestDiscountCode, type DiscountDraft } from "@/lib/discounts";
 import { parseEnamadEmbed } from "@/lib/enamad";
@@ -306,7 +306,7 @@ export async function checkout(input: {
       if (status === "requires_https") return { error: "پرداخت دیجی‌پی به نشانی HTTPS فروشگاه نیاز دارد." };
     }
     if (provider === "zarinpal" && shown.data.total > 0) await validateGateway(mode);
-    const result = await reserveOrder({ customerId: (await currentCustomer())?.id, lines: input.lines, customer: customer.data,
+    const result = await createOrder({ customerId: (await currentCustomer())?.id, lines: input.lines, customer: customer.data,
       shown: shown.data, attempt: input.attempt, mode, provider, discountCode: input.discountCode });
     if (result.changed) return { changed: result.changed };
     const item = result.fresh && result.order.status === "pending" ? await initiate(result.order) : result.order;
@@ -321,7 +321,16 @@ export async function customerPayment(id: string, token: string | null, _previou
     return "به این سفارش دسترسی ندارید.";
   }
   const action = form.get("action");
+  if (action === "cancel") {
+    if (!await cancelOrder(id, "customer")) return "سفارش پرداخت شده و قابل لغو نیست.";
+    revalidatePath("/account");
+    revalidatePath(`/orders/${id}`);
+    revalidatePath("/admin/orders");
+    revalidatePath(`/admin/orders/${id}`);
+    return "سفارش لغو شد.";
+  }
   if (action !== "check" && action !== "pay") return "عملیات معتبر نیست.";
+  if (action === "pay" && item.payment_provider === "digipay" && item.status === "failed") redirect("/checkout");
   let result;
   try {
     result = action === "pay" ? await resumePayment(item) : await verify(item);

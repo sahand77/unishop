@@ -6,7 +6,7 @@ const tables = {
   admins: "id,username,password",
   categories: "id,name",
   products: "id,title,description,category_id,kind,status,image,attributes,updated",
-  offers: "id,product_id,options,combination,price,stock,reserved,weight,sku,image,active,archived",
+  offers: "id,product_id,options,combination,price,stock,weight,sku,image,active,archived",
   shipping: "id,priority,config",
   orders: "id,attempt,secret,customer,quote,amount,authority,mode,status,reference,message,created,request_started",
 };

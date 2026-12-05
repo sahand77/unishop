@@ -38,7 +38,7 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
   const active = item.offers.filter(offer => offer.active);
   const initialOffer = active.find(offer => offer.id === requestedOffer)?.id;
   const offers = active.map((offer) => ({
-    ...offer, stock: offer.stock-offer.reserved, reserved: 0, sku: "",
+    ...offer, sku: "",
   }));
   const breadcrumbs = [
     { name:"فروشگاه", href:"/" },

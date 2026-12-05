@@ -56,10 +56,10 @@ export async function orders() {
   return rows.map(readOrder);
 }
 
-export async function cartAvailability(input: unknown) {
+export async function cartAvailability(input: unknown, client: PoolClient | ReturnType<typeof db> = db()) {
   const ids = cartOfferIds.parse(input);
-  const { rows } = await db().query<Pick<QuoteRow,"id" | "available" | "price">>(
-    `SELECT o.id,o.stock-o.reserved AS available,${unitPrice} ${purchasableOffers}`,[ids]);
+  const { rows } = await client.query<Pick<QuoteRow,"id" | "available" | "price">>(
+    `SELECT o.id,o.stock AS available,${unitPrice} ${purchasableOffers}`,[ids]);
   return rows;
 }
 
@@ -68,7 +68,7 @@ export async function quote(input: unknown, destination: unknown, city?: string,
   const province = provinceSchema.safeParse(destination);
   if (!lines.success || !province.success) throw new Error("سبد خرید و استان را بررسی کنید.");
   const { rows } = await client.query<QuoteRow>(`SELECT o.id,p.title,${unitPrice},o.weight,
-    CASE WHEN p.gallery @> jsonb_build_array(jsonb_build_object('kind','video','url',o.image)) THEN p.image ELSE coalesce(nullif(o.image,''),p.image) END AS image,o.stock-o.reserved AS available,
+    CASE WHEN p.gallery @> jsonb_build_array(jsonb_build_object('kind','video','url',o.image)) THEN p.image ELSE coalesce(nullif(o.image,''),p.image) END AS image,o.stock AS available,
     p.category_id AS category,p.attributes,o.options
     ${purchasableOffers}`,[lines.data.map((line) => line.id)]);
   const offers = new Map(rows.map((row) => [row.id,row]));
@@ -93,7 +93,7 @@ export async function quote(input: unknown, destination: unknown, city?: string,
     ...(discount && { discount }) };
 }
 
-export function reserveOrder(input: {
+export function createOrder(input: {
   customerId?: string; lines: unknown; customer: Customer; attempt: string; discountCode?: unknown;
   shown: Pick<Quote, "subtotal" | "shipping" | "total" | "discount">; mode: Mode; provider?: PaymentProvider;
 }) {
@@ -107,12 +107,7 @@ export function reserveOrder(input: {
       return { changed: pricing } as const;
     }
     const noPayment = pricing.total === 0;
-    for (const item of pricing.items) {
-      const result = await client.query(
-        "UPDATE offers SET reserved=reserved+$2,stock=stock-$3 WHERE id=$4 AND stock-reserved>=$1",
-        [item.quantity, noPayment ? 0 : item.quantity, noPayment ? item.quantity : 0, item.id]);
-      if (!result.rowCount) throw new Error("موجودی کالا تغییر کرده است.");
-    }
+    if (noPayment) await deductStock(client, pricing.items);
     const id = randomUUID();
     const { rows:[created] } = await client.query<OrderRow>(
       `INSERT INTO orders (id,attempt,secret,customer,quote,amount,mode,status,created,request_started,customer_id,message,payment_provider)
@@ -128,11 +123,10 @@ export function reopenPayment(id: string) {
   return transaction(async client => {
     const current = await orderForUpdate(id, client);
     if (!current || current.fulfillment_status === "canceled" || current.status !== "failed") return null;
-    for (const line of current.quote.items) {
-      const result = await client.query(
-        "UPDATE offers SET reserved=reserved+$1 WHERE id=$2 AND active=1 AND archived=0 AND stock-reserved >= $1",
-        [line.quantity, line.id]);
-      if (!result.rowCount) throw new Error("موجودی یکی از کالاها برای پرداخت مجدد کافی نیست.");
+    const available = await cartAvailability(current.quote.items.map(line => line.id), client);
+    const quantities = new Map(available.map(line => [line.id, line.available]));
+    if (current.quote.items.some(line => (quantities.get(line.id) ?? 0) < line.quantity)) {
+      throw new Error("موجودی یکی از کالاها برای پرداخت مجدد کافی نیست.");
     }
     const { rows } = await client.query<OrderRow>(
       "UPDATE orders SET status='pending', authority=NULL, merchant_id=NULL, message=NULL, reference=NULL, request_started=$2 WHERE id=$1 RETURNING *",
@@ -142,46 +136,61 @@ export function reopenPayment(id: string) {
 }
 
 export function canCancelOrder(item: Order) {
-  return item.fulfillment_status === "awaiting_confirmation"
-    && (item.status === "failed" || (["pending", "review"].includes(item.status)
-      && item.payment_provider !== "digipay"
-      && (item.mode !== "live" || !item.authority)));
+  return item.fulfillment_status === "awaiting_confirmation" && ["pending", "review", "failed"].includes(item.status);
 }
 
-async function releaseReservation(client: PoolClient, item: Order, paid: boolean) {
-  for (const line of item.quote.items) {
-    await client.query("UPDATE offers SET reserved=reserved-$1,stock=stock-$2 WHERE id=$3",
-      [line.quantity, paid ? line.quantity : 0, line.id]);
+async function deductStock(client: PoolClient, items: Quote["items"], allowShortfall = false) {
+  const shortages: string[] = [];
+  for (const line of [...items].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
+    const { rows: [offer] } = await client.query<{ stock: number }>("SELECT stock FROM offers WHERE id=$1 FOR UPDATE", [line.id]);
+    const stock = offer?.stock ?? 0;
+    if (stock < line.quantity) {
+      if (!allowShortfall) throw new Error("موجودی کالا تغییر کرده است.");
+      shortages.push([line.title, line.variant].filter(Boolean).join(" / ") + ` (${line.quantity - stock} عدد)`);
+    }
+    if (stock > 0) await client.query("UPDATE offers SET stock=$1 WHERE id=$2", [Math.max(0, stock - line.quantity), line.id]);
   }
+  return shortages;
 }
 
-export function cancelOrder(id: string) {
+export function cancelOrder(id: string, by: "admin" | "customer" = "admin") {
   return transaction(async client => {
     const current = await orderForUpdate(id, client);
     if (!current) return false;
     if (current.fulfillment_status === "canceled") return true;
     if (!canCancelOrder(current)) return false;
 
-    if (current.status !== "failed") await releaseReservation(client, current, false);
-    await client.query(`UPDATE orders SET status='canceled', fulfillment_status='canceled', message=$2 WHERE id=$1`,
-      [id, "سفارش توسط مدیر لغو شد."]);
+    await client.query("UPDATE orders SET status='canceled', fulfillment_status='canceled', message=$2 WHERE id=$1",
+      [id, by === "admin" ? "سفارش توسط مدیر لغو شد." : "سفارش توسط مشتری لغو شد."]);
     return true;
-  });
+  }, { serialize: false });
+}
+
+type PaymentResult = { status: Status; note: string; reference?: string | null; tracking?: string };
+
+export function settlePayment(attempt: Order, resolve: (current: Order, client: PoolClient) => PaymentResult | Promise<PaymentResult>) {
+  return settleOrder(attempt.id, resolve, attempt);
 }
 
 export function settle(id: string, status: Status, note: string, reference: string | null = null, attempt?: Order) {
+  return settleOrder(id, () => ({ status, note, reference }), attempt);
+}
+
+function settleOrder(id: string, resolve: (current: Order, client: PoolClient) => PaymentResult | Promise<PaymentResult>, attempt?: Order) {
   return transaction(async (client) => {
     const current = await orderForUpdate(id,client);
     if (!current) throw new Error("سفارش پیدا نشد.");
     if (attempt && (current.authority !== attempt.authority || current.request_started !== attempt.request_started)) return current;
     if (!["pending","review"].includes(current.status)) return current;
-    if (status === "paid" || status === "canceled" || status === "failed") {
-      await releaseReservation(client, current, status === "paid");
-    }
+    const { status, note, reference = null, tracking = null } = await resolve(current, client);
+    const shortages = status === "paid" ? await deductStock(client, current.quote.items, true) : [];
+    const message = shortages.length ? `${note} موجودی برای تکمیل سفارش کافی نیست. کمبود: ${shortages.join("، ")}.` : note;
     const fulfillment = status === "canceled" ? "canceled" : current.fulfillment_status;
     const { rows:[updated] } = await client.query<OrderRow>(
-      "UPDATE orders SET status=$1,message=$2,reference=$3,fulfillment_status=$4 WHERE id=$5 RETURNING *",
-      [status,note,reference,fulfillment,id]);
+      `UPDATE orders SET status=$1,message=$2,reference=$3,fulfillment_status=$4,
+        payment_tracking=CASE WHEN $1='paid' THEN COALESCE($6,payment_tracking) ELSE COALESCE(payment_tracking,$6) END
+        WHERE id=$5 RETURNING *`,
+      [status,message,reference,fulfillment,id,tracking]);
     return readOrder(updated);
-  });
+  }, { serialize: false });
 }

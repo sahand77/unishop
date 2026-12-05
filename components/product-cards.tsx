@@ -11,7 +11,7 @@ import { ProductImage } from "./product-image";
 export function ProductCards({ items, groups }: { items: Product[]; groups: Category[] }) {
   return <div className="product-grid">{items.map((item) => {
     const offers = item.offers.filter((offer) => offer.active);
-    const available = offers.some((offer) => offer.stock > offer.reserved);
+    const available = offers.some((offer) => offer.stock > 0);
     const { offer, from } = startingPrice(offers);
     const image = item.image || offers.find(offer => offer.image && offerMedia(item.gallery,offer.image).kind === "image")?.image || "";
     const alt = productImageAlt(item,image) || item.title;

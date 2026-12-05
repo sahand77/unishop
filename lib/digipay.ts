@@ -1,7 +1,8 @@
+import type { PoolClient } from "pg";
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { db } from "./db";
-import { order, settle, type Order } from "./checkout";
+import { order, settle, settlePayment, type Order } from "./checkout";
 import { readCredential } from "./integration-settings";
 
 const api = "https://api.mydigipay.com/digipay/api/";
@@ -36,8 +37,8 @@ async function post(path: string, body: BodyInit, headers: HeadersInit) {
 }
 
 // Existing transactions still need verification when the checkout option is turned off.
-async function call(path: string, body: object, active?: Settings) {
-  const raw = active ?? JSON.parse(await readCredential("digipay") ?? "{}");
+async function call(path: string, body: object, active?: Settings, client?: PoolClient) {
+  const raw = active ?? JSON.parse(await readCredential("digipay", client) ?? "{}");
   const credential = settingsSchema.omit({ enabled: true }).parse(raw);
   const form = new FormData();
   form.set("grant_type", "password");
@@ -94,30 +95,34 @@ export async function startDigipay(item: Order) {
 export async function verifyDigipay(item: Order) {
   const trackingCode = item.payment_tracking;
   if (!trackingCode || !["pending", "review"].includes(item.status)) return item;
-  try {
-    const result = verifySchema.parse(await call(`purchases/verify?type=${bnplType}`, { providerId: item.id, trackingCode }));
-    if (result.result.status !== 0 || result.providerId !== item.id || result.trackingCode !== trackingCode || result.amount !== item.amount) {
-      throw new Error("پاسخ تأیید با سفارش مطابقت ندارد.");
+  return settlePayment(item, async (current, client) => {
+    try {
+      const result = verifySchema.parse(await call(`purchases/verify?type=${bnplType}`, { providerId: current.id, trackingCode }, undefined, client));
+      if (result.result.status !== 0 || result.providerId !== current.id || result.trackingCode !== trackingCode || result.amount !== current.amount) {
+        throw new Error("پاسخ تأیید با سفارش مطابقت ندارد.");
+      }
+      return { status: "paid", note: "پرداخت دیجی‌پی تأیید شد.", reference: trackingCode, tracking: trackingCode };
+    } catch {
+      return { status: "review", note: "تأیید پرداخت دیجی‌پی به بررسی نیاز دارد.", tracking: trackingCode };
     }
-    return settle(item.id, "paid", "پرداخت دیجی‌پی تأیید شد.", trackingCode, item);
-  } catch {
-    return settle(item.id, "review", "تأیید پرداخت دیجی‌پی به بررسی نیاز دارد.", null, item);
-  }
+  });
 }
 
 export async function receiveDigipay(item: Order, fields: Record<string, unknown>) {
   if (!item.authority || !["pending", "review"].includes(item.status)) return item;
-  const trackingCode = fields.trackingCode;
-  if (fields.result !== "SUCCESS" || fields.providerId !== item.id || String(fields.amount) !== String(item.amount)
-    || String(fields.type) !== String(bnplType) || typeof trackingCode !== "string" || !/^[0-9]{1,100}$/.test(trackingCode)) {
+  if (fields.providerId !== item.id || String(fields.amount) !== String(item.amount) || String(fields.type) !== String(bnplType)) {
     return item;
   }
-  // A callback is untrusted. Only keep its tracking code for retries after successful server-side verification,
-  // or when the request fails without a conclusive answer and no competing code has been saved.
-  const confirmed = await verifyDigipay({ ...item, payment_tracking: trackingCode });
-  await db().query(`UPDATE orders SET payment_tracking=$1 WHERE id=$2 AND authority=$3
-    AND ((status='paid' AND reference=$1) OR (status='review' AND payment_tracking IS NULL))`, [trackingCode, item.id, item.authority]);
-  return confirmed;
+  if (fields.result === "FAILURE") {
+    return settlePayment(item, current => current.payment_tracking
+      ? { status: "review", note: current.message ?? "تأیید پرداخت دیجی‌پی به بررسی نیاز دارد." }
+      : { status: "failed", note: "دیجی‌پی اعلام کرد پرداخت ناموفق بود." });
+  }
+  const trackingCode = fields.trackingCode;
+  if (fields.result !== "SUCCESS" || typeof trackingCode !== "string" || !/^[0-9]{1,100}$/.test(trackingCode)) {
+    return item;
+  }
+  return verifyDigipay({ ...item, payment_tracking: trackingCode });
 }
 
 export async function reportDigipayDelivery(item: Order) {

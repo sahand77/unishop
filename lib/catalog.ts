@@ -39,8 +39,8 @@ const productSelect = `SELECT p.id, p.title, p.description, coalesce(p.category_
   p.kind, p.status, p.image, p.image_alt AS "imageAlt", p.gallery, p.attributes, coalesce(v.offers,'[]'::json) AS offers
   FROM products p
   LEFT JOIN LATERAL (
-    SELECT json_agg(o ORDER BY o.sequence) AS offers, bool_or(o.active<>0 AND o.stock>o.reserved) AS available FROM (
-      SELECT id,options,price,sale_price AS "salePrice",stock,weight,sku,image,active,reserved,sequence
+    SELECT json_agg(o ORDER BY o.sequence) AS offers, bool_or(o.active<>0 AND o.stock>0) AS available FROM (
+      SELECT id,options,price,sale_price AS "salePrice",stock,weight,sku,image,active,sequence
       FROM offers WHERE product_id=p.id AND archived=0
     ) o
   ) v ON true`;
@@ -48,8 +48,8 @@ const productSelect = `SELECT p.id, p.title, p.description, coalesce(p.category_
 function hydrate(row: ProductRow): Product {
   return {
     ...row, attributes: JSON.parse(row.attributes),
-    offers: row.offers.map(({ id,options,price,salePrice,stock,weight,sku,image,active,reserved }) =>
-      ({ id,options:JSON.parse(options),price,salePrice,stock,weight,sku,image,active:!!active,reserved })),
+    offers: row.offers.map(({ id,options,price,salePrice,stock,weight,sku,image,active }) =>
+      ({ id,options:JSON.parse(options),price,salePrice,stock,weight,sku,image,active:!!active })),
   };
 }
 
@@ -166,6 +166,8 @@ export async function saveProduct(input: unknown, createOnly = false) {
     : undefined;
   const media = await localizeBasalamImages(item.image,item.gallery ?? previousGallery,offers.map(offer => offer.image));
   return transaction(async (client) => {
+    if (item.id) await client.query(
+      'SELECT id FROM offers WHERE product_id=$1 ORDER BY id COLLATE "C" FOR UPDATE', [item.id]);
     const previous = item.id ? await product(item.id,false,client) : undefined;
     if (createOnly && previous) return productId;
     if (item.id && !previous && !createOnly) throw new Error("کالا پیدا نشد.");
@@ -179,10 +181,6 @@ export async function saveProduct(input: unknown, createOnly = false) {
       const existing = previous?.offers.find((old) => old.id === offer.id);
       if (existing && offer.expectedStock !== undefined && existing.stock !== offer.expectedStock) {
         throw new Error("موجودی کالا پس از باز شدن فرم تغییر کرده است. صفحه را تازه کنید.");
-      }
-      if (existing && (offer.stock < existing.reserved
-          || (existing.reserved > 0 && selectionKey(existing.options) !== selectionKey(offer.options)))) {
-        throw new Error("ترکیب دارای رزرو فعال است و موجودی آن نباید از تعداد رزرو کمتر باشد.");
       }
       if (!existing && (await client.query("SELECT 1 FROM offers WHERE id=$1",[offer.id])).rowCount) {
         throw new Error("شناسهٔ ترکیب معتبر نیست.");

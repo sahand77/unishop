@@ -1,6 +1,7 @@
+import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
-import { order, reopenPayment, settle, type Mode, type Order } from "./checkout";
+import { order, reopenPayment, settle, settlePayment, type Mode, type Order } from "./checkout";
 import { readCredential } from "./integration-settings";
 import { readStoreName } from "./store-settings";
 import { startDigipay, verifyDigipay } from "./digipay";
@@ -23,9 +24,9 @@ function origin(mode: Mode) {
 
 const defaultSandboxMerchant = "00000000-0000-4000-8000-000000000000";
 
-export async function validateGateway(mode: Mode, savedMerchant?: string | null) {
+export async function validateGateway(mode: Mode, savedMerchant?: string | null, client?: PoolClient) {
   const callbackOrigin = origin(mode);
-  const merchantId = savedMerchant ?? (mode === "live" ? await readCredential("zarinpal")
+  const merchantId = savedMerchant ?? (mode === "live" ? await readCredential("zarinpal", client)
     : mode === "sandbox" ? process.env.ZARINPAL_SANDBOX_MERCHANT_ID ?? defaultSandboxMerchant : null);
   if (mode !== "simulator" && !merchantId) throw new Error("شناسهٔ پذیرندهٔ درگاه تنظیم نشده است.");
   return { callbackOrigin, merchantId: merchantId ?? null };
@@ -84,10 +85,10 @@ export async function initiate(item: Order) {
   }
 }
 
-async function merchantForOrder(item: Order) {
+async function merchantForOrder(item: Order, client?: PoolClient) {
   // Existing live payments were initiated with the environment merchant ID.
   const savedMerchant = item.merchant_id ?? (item.mode === "live" ? process.env.ZARINPAL_MERCHANT_ID || undefined : undefined);
-  return (await validateGateway(item.mode, savedMerchant)).merchantId;
+  return (await validateGateway(item.mode, savedMerchant, client)).merchantId;
 }
 
 async function inquireLivePayment(item: Order, authority: string) {
@@ -126,26 +127,27 @@ export async function recheck(item: Order) {
 
 export async function verify(item: Order, returnedStatus?: string) {
   if (item.payment_provider === "digipay") return verifyDigipay(item);
-  const finish = (status: Order["status"], note: string, reference: string | null = null) =>
-    settle(item.id, status, note, reference, item);
-  if (!item.authority || !["review","pending"].includes(item.status)) return (await order(item.id))!;
-  if (item.mode === "simulator") {
-    if (returnedStatus === "OK") return finish("paid","پرداخت شبیه‌سازی شد.",`TEST-${item.id.slice(0,8)}`);
-    if (returnedStatus === "NOK") return finish("canceled","سفارش پس از لغو پرداخت شبیه‌سازی‌شده لغو شد.");
-    return finish("review","در انتظار انتخاب نتیجه در درگاه شبیه‌ساز.");
-  }
-  try {
-    const result = await call(item.mode,await merchantForOrder(item),"verify",{ amount: item.amount, authority: item.authority });
-    if (result.code === 100 || result.code === 101) {
-      return finish("paid","پرداخت تأیید شد.",result.ref_id == null ? null : String(result.ref_id));
+  if (!item.authority) return (await order(item.id))!;
+  const authority = item.authority;
+  return settlePayment(item, async (current, client) => {
+    if (current.mode === "simulator") {
+      if (returnedStatus === "OK") return { status: "paid", note: "پرداخت شبیه‌سازی شد.", reference: `TEST-${current.id.slice(0,8)}` };
+      if (returnedStatus === "NOK") return { status: "canceled", note: "سفارش پس از لغو پرداخت شبیه‌سازی‌شده لغو شد." };
+      return { status: "review", note: "در انتظار انتخاب نتیجه در درگاه شبیه‌ساز." };
     }
-    if (result.code === -51 && returnedStatus === "NOK") {
-      return finish("canceled","سفارش پس از لغو پرداخت لغو شد.");
+    try {
+      const result = await call(current.mode, await merchantForOrder(current, client), "verify", { amount: current.amount, authority });
+      if (result.code === 100 || result.code === 101) {
+        return { status: "paid", note: "پرداخت تأیید شد.", reference: result.ref_id == null ? null : String(result.ref_id) };
+      }
+      if (result.code === -51 && returnedStatus === "NOK") {
+        return { status: "canceled", note: "سفارش پس از لغو پرداخت لغو شد." };
+      }
+      return { status: "review", note: `تأیید قطعی دریافت نشد. کد ${result.code}` };
+    } catch {
+      return { status: "review", note: "ارتباط با درگاه برقرار نشد. دوباره بررسی کنید." };
     }
-    return finish("review",`تأیید قطعی دریافت نشد. کد ${result.code}`);
-  } catch {
-    return finish("review","ارتباط با درگاه برقرار نشد. دوباره بررسی کنید.");
-  }
+  });
 }
 export async function resumePayment(item: Order) {
   if (item.status === "paid" || item.status === "canceled" || item.fulfillment_status === "canceled") return item;

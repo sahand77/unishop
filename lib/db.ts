@@ -24,12 +24,12 @@ export async function closeDb() {
   await pool?.end();
 }
 
-export async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function transaction<T>(work: (client: PoolClient) => Promise<T>, { serialize = true } = {}): Promise<T> {
   const client = await db().connect();
   try {
     await client.query("BEGIN");
-    // Serialize inventory and order writes across app processes, as with the original write transaction.
-    await client.query("SELECT pg_advisory_xact_lock(839977, 1)");
+    // Operations that coordinate multiple records use the shared writer lock. Payment transitions lock their order and stock rows directly.
+    if (serialize) await client.query("SELECT pg_advisory_xact_lock(839977, 1)");
     const result = await work(client);
     await client.query("COMMIT");
     return result;

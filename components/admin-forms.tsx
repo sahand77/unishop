@@ -229,7 +229,7 @@ function ImageField({ image,onChange,onBusy,label,onPreview }: {
   </div>;
 }
 
-const empty: Offer = { id:"",options:{},price:0,salePrice:null,stock:0,weight:0,sku:"",image:"",active:false,reserved:0 };
+const empty: Offer = { id:"",options:{},price:0,salePrice:null,stock:0,weight:0,sku:"",image:"",active:false };
 function newOffer(options: Record<string,string>): Offer {
   const id = crypto.randomUUID();
   return { ...empty,id,options,sku:`US-${id.slice(0,8)}` };
@@ -242,7 +242,7 @@ function OfferFields({ item,update,media,defaultMedia,onPreview }: {
   const [percentText,setPercentText] = useState<string | null>(null);
   const percent = discountPercent(item);
   const fields = [
-    ["stock","موجودی کل",item.reserved], ["weight","وزن به گرم",0],
+    ["stock","موجودی",0], ["weight","وزن به گرم",0],
   ] as const;
   return <div className="flow">
     <div className="form-grid offer-pricing">
@@ -266,7 +266,6 @@ function OfferFields({ item,update,media,defaultMedia,onPreview }: {
     <div className="form-grid">
       {fields.map(([key,label,min]) => <label key={key}>{label}
         <input type="number" required min={min} max={1000000000} value={item[key]} onChange={(event) => update({ [key]:Number(event.target.value) })}/>
-        {key === "stock" && item.reserved > 0 && <small>{fa(item.reserved)} عدد رزرو شده</small>}
       </label>)}
       <label>کد کالا<input required maxLength={80} dir="ltr" value={item.sku} onChange={(event) => update({ sku:event.target.value })}/></label>
     </div>
@@ -470,7 +469,7 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
           </select></label>)}</div>}
         <button type="button" className="button" onClick={addManual}><Plus size={17}/> افزودن ترکیب دستی</button>
         {variantError && <p className="notice error" role="alert">{variantError}</p>}
-        {variants.map((variant) => <details className="variant flow" key={variant.id} data-unavailable={!variant.active || variant.stock <= variant.reserved}>
+        {variants.map((variant) => <details className="variant flow" key={variant.id} data-unavailable={!variant.active || variant.stock <= 0}>
           <summary>
             {attributes.map(a => `${a.name}: ${a.values.find(v => v.id === variant.options[a.id])?.name || "—"}`).join(" / ")}
             <span className="muted">{variant.active ? "فعال" : "غیرفعال"}</span>

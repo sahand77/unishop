@@ -21,7 +21,7 @@ export function productStructuredData(product: Product, offers: Offer[]) {
   function listing(offer: Offer, url: string) {
     return {
       "@type":"Offer", url, price:effectivePrice(offer) * 10, priceCurrency:"IRR",
-      availability:`${schema}/${offer.stock > offer.reserved ? "InStock" : "OutOfStock"}`,
+      availability:`${schema}/${offer.stock > 0 ? "InStock" : "OutOfStock"}`,
     };
   }
 

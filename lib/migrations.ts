@@ -184,5 +184,10 @@ export async function migrate() {
         ADD COLUMN payment_delivered BOOLEAN NOT NULL DEFAULT false;
       INSERT INTO schema_migrations VALUES (18);
     `);
+    if (!versions.has(19)) await client.query(`
+      UPDATE offers SET reserved=0 WHERE reserved<>0;
+      ALTER TABLE offers DROP COLUMN reserved;
+      INSERT INTO schema_migrations VALUES (19);
+    `);
   });
 }
