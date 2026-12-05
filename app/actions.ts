@@ -6,7 +6,7 @@ import { z } from "zod";
 import { basalamDraft, basalamId, productReels } from "@/lib/basalam";
 import { currentCustomer } from "@/lib/customer-auth";
 import { login, logout, requireAdmin } from "@/lib/auth";
-import { saveCategory, saveProduct } from "@/lib/catalog";
+import { changeProductPrices, saveCategory, saveProduct } from "@/lib/catalog";
 import { cancelOrder, cartAvailability, customerSchema, order, quote, createOrder } from "@/lib/checkout";
 import { db } from "@/lib/db";
 import { saveDiscount, suggestDiscountCode, type DiscountDraft } from "@/lib/discounts";
@@ -16,7 +16,7 @@ import { gatewayLink, initiate, paymentMode, recheck, resumePayment, verify, val
 import { digipayStatus, reportDigipayDelivery } from "@/lib/digipay";
 import { saveRule } from "@/lib/shipping";
 import { homeSeoTag, saveHomeSeo, saveStoreEnamad, saveStoreFooter, saveStoreIdentity, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
-import { customerPaymentLabels, type Quote } from "@/lib/shared";
+import { customerPaymentLabels, fa, type Quote } from "@/lib/shared";
 
 function message(error: unknown) {
   if (error && typeof error === "object" && "code" in error) return "ذخیره انجام نشد. مقادیر واردشده را بررسی کنید.";
@@ -193,6 +193,18 @@ export async function putProduct(input: unknown) {
   } catch (error) {
     return { error: message(error) };
   }
+}
+
+export async function putProductPrices(form: FormData) {
+  await requireAdmin();
+  let count;
+  try {
+    count = await changeProductPrices(form);
+  } catch (error) {
+    return { text: message(error), error: true };
+  }
+  revalidatePath("/", "layout");
+  return { text: `قیمت ${fa(count)} کالا به‌روزرسانی شد.` };
 }
 
 export async function putRule(input: unknown) {

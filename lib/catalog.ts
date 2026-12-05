@@ -2,9 +2,10 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { localizeBasalamImages } from "./basalam-images";
+import { digits } from "./contact";
 import { db, transaction } from "./db";
 import { basalamMediaUrl } from "./product-media";
-import { selectionKey, type Category, type Offer, type Product } from "./shared";
+import { money, selectionKey, type Category, type Offer, type Product } from "./shared";
 
 const id = z.string().regex(/^[A-Za-z0-9-]{1,80}$/);
 const imageUrl = /^\/(uploads|demo)\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/i;
@@ -15,13 +16,15 @@ const gallery = z.array(z.discriminatedUnion("kind",[
   z.object({ kind:z.literal("image"),url:z.string().max(500).refine(value => imageUrl.test(value) || basalamMediaUrl(value)),alt:imageAlt }),
   z.object({ kind:z.literal("video"),url:z.string().max(500).refine(value => videoUrl.test(value) || basalamMediaUrl(value)) }),
 ])).refine((items) => new Set(items.map((item) => item.url)).size === items.length);
-export const integer = z.number().int().min(0).max(1_000_000_000);
+const maxPrice = 1_000_000_000;
+export const integer = z.number().int().min(0).max(maxPrice);
 const attributeSchema = z.object({
   id, name: z.string().trim().min(1).max(60),
   values: z.array(z.object({ id, name: z.string().trim().min(1).max(60) })).min(1).max(30),
 });
 const offerSchema = z.object({
   id, options: z.record(id, id), price: integer, salePrice: integer.nullable().optional(), expectedStock: integer.optional(),
+  expectedPrice: z.object({ price: z.number().int(), salePrice: z.number().int().nullable() }).optional(),
   stock: integer, weight: integer, sku: z.string().trim().min(1).max(80),
   image: z.union([image,z.string().max(500).regex(videoUrl)]), active: z.boolean(),
 }).refine((offer) => !offer.active || offer.price > 0);
@@ -76,6 +79,60 @@ export async function productPage(page: number, publicOnly = false, category = "
 export async function productCount() {
   const { rows:[row] } = await db().query<{ count: string }>("SELECT count(*) FROM products");
   return Number(row.count);
+}
+
+export async function changeProductPrices(form: FormData) {
+  const selection = z.array(id).min(1).max(productsPerPage).safeParse(form.getAll("productId"));
+  if (!selection.success || !unique(selection.data)) throw new Error("کالاهای این صفحه را انتخاب کنید.");
+
+  const direction = form.get("direction");
+  const mode = form.get("mode");
+  const raw = form.get("value");
+  if ((direction !== "increase" && direction !== "decrease") || (mode !== "percent" && mode !== "fixed")) {
+    throw new Error("نوع تغییر قیمت را انتخاب کنید.");
+  }
+  const value = typeof raw === "string" ? digits(raw.trim()).replace("٫", ".") : "";
+  const format = mode === "percent" ? /^\d{1,10}(?:\.\d{1,2})?$/ : /^(?:\d{1,10}|\d{1,3}(?:[,٬]\d{3}){1,3})$/;
+  const amount = Number(value.replace(/[,٬]/g, ""));
+  if (!format.test(value) || amount <= 0 || amount > maxPrice) {
+    throw new Error(mode === "percent" ? "درصدی معتبر و بیشتر از صفر با حداکثر دو رقم اعشار وارد کنید."
+      : "مبلغی معتبر و بیشتر از صفر به تومان وارد کنید.");
+  }
+  const sign = direction === "increase" ? 1 : -1;
+  const multiplier = 10_000 + sign * Math.round(amount * 100);
+  const adjust = (price: number) => mode === "fixed" ? price + sign * amount : Math.round(price * multiplier / 10_000);
+
+  return transaction(async client => {
+    const { rows } = await client.query<Pick<Offer, "id" | "sku" | "price" | "salePrice"> &
+      Pick<Product, "title" | "kind"> & { productId: string }>(`
+      SELECT o.id, o.product_id AS "productId", o.sku, p.title, p.kind, o.price, o.sale_price AS "salePrice"
+      FROM offers o JOIN products p ON p.id=o.product_id
+      WHERE o.product_id=ANY($1::text[]) AND o.archived=0 AND o.price>0
+      ORDER BY o.id COLLATE "C" FOR UPDATE OF o`, [selection.data]);
+    if (new Set(rows.map(row => row.productId)).size !== selection.data.length) {
+      throw new Error("بعضی از کالاهای انتخاب‌شده قیمت ندارند یا حذف شده‌اند. صفحه را رفرش کنید.");
+    }
+    const changes = rows.flatMap(row => {
+      const price = adjust(row.price);
+      const salePrice = row.salePrice === null ? null : adjust(row.salePrice);
+      const item = row.kind === "variable" ? `«${row.title}» (کد تنوع ${row.sku})` : `«${row.title}»`;
+      if (price < 1) throw new Error(`قیمت اصلی ${item} پس از تغییر صفر یا منفی می‌شود.`);
+      if (price > maxPrice) throw new Error(`قیمت اصلی ${item} پس از تغییر از سقف ${money(maxPrice)} بیشتر می‌شود.`);
+      if (salePrice !== null) {
+        if (salePrice < 1) throw new Error(`قیمت تخفیف‌دار ${item} پس از تغییر صفر یا منفی می‌شود.`);
+        if (salePrice >= price) {
+          throw new Error(`قیمت تخفیف‌دار ${item} پس از گرد کردن با قیمت اصلی برابر می‌شود.`);
+        }
+      }
+      return price === row.price && salePrice === row.salePrice ? [] : [{ ...row, price, salePrice }];
+    });
+    if (!changes.length) throw new Error("با گرد کردن به تومان، قیمت‌ها تغییری نمی‌کنند.");
+    await client.query(`
+      UPDATE offers o SET price=change.price, sale_price=change.sale_price
+      FROM unnest($1::text[], $2::integer[], $3::integer[]) AS change(id, price, sale_price)
+      WHERE o.id=change.id`, [changes.map(row => row.id), changes.map(row => row.price), changes.map(row => row.salePrice)]);
+    return new Set(changes.map(row => row.productId)).size;
+  });
 }
 
 export async function featuredProduct() {
@@ -181,6 +238,10 @@ export async function saveProduct(input: unknown, createOnly = false) {
       const existing = previous?.offers.find((old) => old.id === offer.id);
       if (existing && offer.expectedStock !== undefined && existing.stock !== offer.expectedStock) {
         throw new Error("موجودی کالا پس از باز شدن فرم تغییر کرده است. صفحه را تازه کنید.");
+      }
+      if (existing && offer.expectedPrice
+          && (existing.price !== offer.expectedPrice.price || existing.salePrice !== offer.expectedPrice.salePrice)) {
+        throw new Error("قیمت کالا پس از باز شدن فرم تغییر کرده است. صفحه را رفرش کنید.");
       }
       if (!existing && (await client.query("SELECT 1 FROM offers WHERE id=$1",[offer.id])).rowCount) {
         throw new Error("شناسهٔ ترکیب معتبر نیست.");

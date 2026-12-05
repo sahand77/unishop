@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { categories, product, productPage, saveCategory, saveProduct } from "../lib/catalog";
+import { categories, changeProductPrices, product, productPage, saveCategory, saveProduct } from "../lib/catalog";
 import { categoryOptions, categoryPath, categoryTree } from "../lib/category-tree";
 import { cancelOrder, cartAvailability, order, quote, createOrder, settle } from "../lib/checkout";
 import { Pool } from "pg";
@@ -114,6 +114,55 @@ async function inventory(stock = 1, categoryId = "") {
   const id = await saveProduct({ ...baseProduct,categoryId,offers:[offer] });
   return { id,offer,lines:[{ id:offer.id,quantity:1 }] };
 }
+
+test("تغییر گروهی قیمت روی کالاهای انتخاب‌شده و تنوع‌های قیمت‌دار اعمال می‌شود", async t => {
+  const simple = await inventory();
+  const other = await inventory();
+  const blue = { ...baseOffer, id:randomUUID(), sku:randomUUID(), options:{ color:"blue" }, price:50000, salePrice:40000 };
+  const black = { ...baseOffer, id:randomUUID(), sku:randomUUID(), options:{ color:"black" }, price:0, active:false };
+  const archived = { ...baseOffer, id:randomUUID(), sku:randomUUID(), options:{ color:"red" } };
+  const variable = { ...baseProduct, kind:"variable", categoryId:"",
+    attributes:[{ id:"color", name:"رنگ", values:[{ id:"blue", name:"آبی" }, { id:"black", name:"مشکی" }, { id:"red", name:"قرمز" }] }],
+    offers:[blue, black, archived] };
+  const variableId = await saveProduct(variable);
+  t.after(async () => {
+    const ids = [simple.id, other.id, variableId];
+    await db().query("DELETE FROM offers WHERE product_id=ANY($1::text[])", [ids]);
+    await db().query("DELETE FROM products WHERE id=ANY($1::text[])", [ids]);
+  });
+  const before = { ...variable, id:variableId, offers:[
+    { ...blue, expectedPrice:{ price:blue.price, salePrice:blue.salePrice } }, black,
+  ] };
+  await saveProduct(before);
+  const apply = (direction: string, mode: string, value: string) => {
+    const form = new FormData();
+    form.append("productId", simple.id);
+    form.append("productId", variableId);
+    form.set("direction", direction);
+    form.set("mode", mode);
+    form.set("value", value);
+    return changeProductPrices(form);
+  };
+  assert.equal(await apply("increase", "percent", "۱۲٫۵"), 2);
+  await assert.rejects(() => saveProduct(before), /قیمت کالا پس از باز شدن فرم تغییر کرده/);
+  assert.equal(await apply("decrease", "fixed", "۵٬۰۰۰"), 2);
+  assert.equal((await product(simple.id)).offers[0].price, 107500);
+  assert.equal((await product(other.id)).offers[0].price, 100000);
+  const variablePrices = async () => Object.fromEntries((await product(variableId)).offers
+    .map(offer => [offer.id, [offer.price, offer.salePrice]]));
+  assert.deepEqual(await variablePrices(), { [blue.id]:[51250, 40000], [black.id]:[0, null] });
+  assert.equal((await db().query("SELECT price FROM offers WHERE id=$1", [archived.id])).rows[0].price, 100000);
+  await assert.rejects(() => apply("decrease", "fixed", "40000"), {
+    message:`قیمت تخفیف‌دار «${variable.title}» (کد تنوع ${blue.sku}) پس از تغییر صفر یا منفی می‌شود.`,
+  });
+  await assert.rejects(() => apply("decrease", "fixed", "110000"), /قیمت اصلی .* صفر یا منفی می‌شود/);
+  await assert.rejects(() => apply("increase", "fixed", "1000000000"), /قیمت اصلی .* از سقف .* بیشتر می‌شود/);
+  assert.equal((await product(simple.id)).offers[0].price, 107500);
+  assert.deepEqual(await variablePrices(), { [blue.id]:[51250, 40000], [black.id]:[0, null] });
+  await saveProduct({ ...variable, id:variableId, offers:[{ ...blue, price:4, salePrice:3 }, black] });
+  await assert.rejects(() => apply("decrease", "percent", "40"), /پس از گرد کردن با قیمت اصلی برابر می‌شود/);
+  assert.deepEqual(await variablePrices(), { [blue.id]:[4, 3], [black.id]:[0, null] });
+});
 
 test("قیمت با تخفیف ذخیره و در سبد و سفارش اعمال می‌شود", async () => {
   const { id,offer,lines } = await inventory(2);

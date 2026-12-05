@@ -294,7 +294,7 @@ function OfferFields({ item,update,media,defaultMedia,onPreview }: {
 export function ProductForm({ initial,categories }: { initial?: Product; categories: Category[] }) {
   const router = useRouter();
   const [id,setId] = useState(initial?.id);
-  const [expectedStock,setExpectedStock] = useState(() => Object.fromEntries(initial?.offers.map((item) => [item.id,item.stock]) ?? []));
+  const [savedOffers,setSavedOffers] = useState(() => new Map(initial?.offers.map(item => [item.id,item])));
   const [title,setTitle] = useState(initial?.title || "");
   const [description,setDescription] = useState(initial?.description || "");
   const [category,setCategory] = useState(initial?.categoryId || "");
@@ -390,9 +390,12 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
     start(async () => {
       try {
         const result = await putProduct({ id,title,description,categoryId:category,image,imageAlt,gallery,kind,status,
-          attributes:kind === "simple" ? [] : attributes,offers:offers.map((item) => ({ ...item, expectedStock:expectedStock[item.id] })) });
+          attributes:kind === "simple" ? [] : attributes, offers:offers.map(item => {
+            const saved = savedOffers.get(item.id);
+            return { ...item, expectedStock:saved?.stock, expectedPrice:saved && { price:saved.price, salePrice:saved.salePrice } };
+          }) });
         if (!result.id) { setFeedback({ error:result.error }); return; }
-        setId(result.id); setExpectedStock(Object.fromEntries(offers.map((item) => [item.id,item.stock])));
+        setId(result.id); setSavedOffers(new Map(offers.map(item => [item.id,item])));
         if (kind === "simple") {
           setSimple({ ...offers[0],active:false });
           setAttributes([]); setVariants([]); setSelection({});

@@ -3,9 +3,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { digits } from "@/lib/contact";
 import { toman } from "@/lib/shared";
 
-export function AmountInput({ value, onChange, required, min = 0, max, placeholder }: {
+export function AmountInput({ value, onChange, name, required, min = 0, max, placeholder }: {
   value: number | null; onChange: (value: number | null) => void;
-  required?: boolean; min?: number; max?: number; placeholder?: string;
+  name?: string; required?: boolean; min?: number; max?: number; placeholder?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
@@ -30,7 +30,7 @@ export function AmountInput({ value, onChange, required, min = 0, max, placehold
       caret.current = null;
     }
   });
-  return <input ref={input} type="text" inputMode="numeric" dir="ltr" required={required}
+  return <input ref={input} name={name} type="text" inputMode="numeric" dir="ltr" required={required}
     placeholder={placeholder} value={display} onChange={event => {
       const el = event.currentTarget;
       const raw = digits(el.value).replace(/[٬,]/g, "");
