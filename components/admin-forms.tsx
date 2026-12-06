@@ -1,21 +1,21 @@
 "use client";
 import { AmountInput } from "./amount-input";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ImagePlus, Plus, Save, Sparkles, Trash2 } from "lucide-react";
+import { ImagePlus, Plus, Save, Sparkles, Trash2, Video, X } from "lucide-react";
 import { previewBasalam, putCategory, putDigipaySettings, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreIdentity, putTorobpaySettings, signIn } from "@/app/actions";
 import { checkProductSearchTitle, suggestProductText } from "@/app/product-seo-actions";
 import { categoryOptions, categoryPath } from "@/lib/category-tree";
 import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
-import { discountPercent, effectivePrice } from "@/lib/product-pricing";
+import { discountPercent } from "@/lib/product-pricing";
 import { categorySpecifications, missingSpecifications, productSearchMetadata, seoDescriptionLimit, seoTitleLimit } from "@/lib/product-seo";
 import type { CredentialSource, Integration } from "@/lib/integration-settings";
-import { fa, money, purchaseTypes, selectionKey, type Attribute, type Category, type Offer, type Product, type PurchaseType } from "@/lib/shared";
-import type { ProductMedia } from "@/lib/product-media";
+import { fa, purchaseTypes, selectionKey, type Attribute, type Category, type Offer, type Product, type PurchaseType } from "@/lib/shared";
+import { offerMedia, type ProductMedia } from "@/lib/product-media";
 import type { StoreFooterSettings } from "@/lib/store-settings";
-import { MediaEditor, MediaPreviewDialog, uploadMedia, type ShowMediaPreview } from "./media-editor";
-import { MediaLibrary } from "./media-library";
+import { MediaEditor, MediaPreviewDialog, type ShowMediaPreview } from "./media-editor";
+import { MediaLibrary, uploadMedia } from "./media-library";
 import { PendingButton, PendingSubmitButton } from "./pending-button";
 import { SettingsForm } from "./settings-navigation";
 import { ProductImage } from "./product-image";
@@ -234,36 +234,83 @@ function ImageField({ image,onChange,onBusy,label,onPreview,allowExisting = fals
         aria-haspopup="dialog" onClick={() => onPreview({kind:"image",url:image},label)}>
         <ProductImage className="upload-preview" src={image} title=""/>
       </button> : <ProductImage className="upload-preview" src={image} title={label}/>}
-      <PendingButton type="button" className="button" busy={busy} pendingLabel="در حال بارگذاری…" onClick={() => input.current?.click()}>
+      {allowExisting ? <button type="button" className="button" aria-haspopup="dialog" onClick={() => setLibraryOpen(true)}>
+        <ImagePlus size={17}/> انتخاب یا بارگذاری عکس
+      </button> : <PendingButton type="button" className="button" busy={busy} pendingLabel="در حال بارگذاری…" onClick={() => input.current?.click()}>
         <ImagePlus size={17}/> بارگذاری تصویر
-      </PendingButton>
-      {allowExisting && <button type="button" className="button" disabled={busy} aria-haspopup="dialog"
-        onClick={() => setLibraryOpen(true)}>انتخاب عکس کارت از رسانه‌های موجود</button>}
+      </PendingButton>}
       {image && <button type="button" className="icon-link danger" aria-label="حذف تصویر" disabled={busy} onClick={() => onChange("")}><Trash2 size={18}/></button>}
     </div>
-    <input type="file" ref={input} accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void upload(event.target.files?.[0])}/>
+    {!allowExisting && <input type="file" ref={input} accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void upload(event.target.files?.[0])}/>}
     {error && <p className="notice error" role="alert">{error}</p>}
     {libraryOpen && <MediaLibrary imagesOnly selected={image ? [{kind:"image",url:image}] : []}
-      onClose={() => setLibraryOpen(false)} onSelect={media => { setError(""); onChange(media.url); }}/>}
+      onBusy={onBusy} onClose={() => setLibraryOpen(false)} onSelect={([media]) => onChange(media.url)}/>}
   </div>;
 }
 
 const empty: Offer = { id:"",options:{},price:0,salePrice:null,stock:0,weight:0,sku:"",image:"",active:false };
 function newOffer(options: Record<string,string>): Offer {
   const id = crypto.randomUUID();
-  return { ...empty,id,options,sku:`US-${id.slice(0,8)}` };
+  return { ...empty,id,options,sku:`US-${id.slice(0,8)}`,active:true };
 }
 
-function OfferFields({ item,update,media,defaultMedia,onPreview }: {
+function VariantMediaPicker({ media, current, defaultMedia, onSelect, onClose }: {
+  media: ProductMedia[]; current?: ProductMedia; defaultMedia?: ProductMedia;
+  onSelect: (url: string) => void; onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  useEffect(() => { dialog.current?.showModal(); }, []);
+
+  const choices = current && !media.some(entry => entry.url === current.url) ? [...media,current] : media;
+  function choose(url: string) {
+    onSelect(url);
+    dialog.current?.close();
+  }
+  return <dialog ref={dialog} className="admin-media-dialog" aria-labelledby={title} onClose={onClose}>
+    <div className="section-head">
+      <h2 id={title}>عکس یا ویدئوی ترکیب</h2>
+      <button type="button" className="icon-link" aria-label="بستن انتخاب رسانهٔ ترکیب" onClick={() => dialog.current?.close()}>
+        <X size={20}/>
+      </button>
+    </div>
+    <ul className="media-library-grid variant-media-grid">
+      {[{ entry:defaultMedia,label:"پیش‌فرض کالا",url:"" },...choices.map((entry,index) => ({
+        entry,label:`${entry.kind === "video" ? "ویدئو" : "عکس"} ${fa(index+1)}`,url:entry.url,
+      }))].map(({ entry,label,url }) => <li key={url}>
+        <button type="button" className="button media-library-item" aria-pressed={(current?.url ?? "") === url}
+          onClick={() => choose(url)}>
+          {entry?.kind === "image" ? <img src={entry.url} alt="" loading="lazy"/>
+            : <span className="image-empty">{entry ? <Video size={20} aria-hidden="true"/> : <ImagePlus size={20} aria-hidden="true"/>}</span>}
+          <span>{label}</span>
+        </button>
+      </li>)}
+    </ul>
+  </dialog>;
+}
+
+function OfferFields({ item,update,media,defaultMedia,onRemove }: {
   item: Offer; update: (patch: Partial<Offer>) => void; media?: ProductMedia[];
-  defaultMedia?: ProductMedia; onPreview?: ShowMediaPreview;
+  defaultMedia?: ProductMedia; onRemove?: () => void;
 }) {
   const [percentText,setPercentText] = useState<string | null>(null);
+  const [mediaOpen,setMediaOpen] = useState(false);
   const percent = discountPercent(item);
-  const fields = [
-    ["stock","موجودی",0], ["weight","وزن به گرم",0],
-  ] as const;
-  return <div className="flow">
+  const currentMedia = media && item.image ? offerMedia(media,item.image) : undefined;
+  const displayedMedia = currentMedia ?? defaultMedia;
+  const mediaLabel = currentMedia ? "تغییر عکس یا ویدئوی ترکیب"
+    : displayedMedia ? "پیش‌فرض کالا، انتخاب عکس یا ویدئوی ترکیب" : "انتخاب عکس یا ویدئوی ترکیب";
+  const extraFields = <div className="flow">
+    {onRemove && <label className="check"><input type="checkbox" checked={item.active}
+      onChange={(event) => update({ active:event.target.checked })}/> فعال و قابل نمایش</label>}
+    <div className="form-grid offer-pricing">
+      <label>وزن به گرم<input type="number" required min={0} max={1000000000}
+        value={item.weight} onChange={(event) => update({ weight:Number(event.target.value) })}/></label>
+      <label>کد کالا<input required maxLength={80} dir="ltr" value={item.sku} onChange={(event) => update({ sku:event.target.value })}/></label>
+    </div>
+    {onRemove && <button type="button" className="button danger" onClick={onRemove}><Trash2 size={16}/> حذف ترکیب</button>}
+  </div>;
+  const offerFields = <div className="flow offer-fields">
     <div className="form-grid offer-pricing">
       <label>قیمت اصلی به تومان<AmountInput required min={item.active ? 1 : 0} value={item.price}
         onChange={price => { setPercentText(null); update({ price:price ?? 0 }); }}/></label>
@@ -281,32 +328,25 @@ function OfferFields({ item,update,media,defaultMedia,onPreview }: {
         onBlur={() => {
           if (percent !== null || item.salePrice === null) setPercentText(null);
         }}/></label>
+      <label>موجودی<input type="number" required min={0} max={1000000000}
+        value={item.stock} onChange={(event) => update({ stock:Number(event.target.value) })}/></label>
     </div>
-    <div className="form-grid">
-      {fields.map(([key,label,min]) => <label key={key}>{label}
-        <input type="number" required min={min} max={1000000000} value={item[key]} onChange={(event) => update({ [key]:Number(event.target.value) })}/>
-      </label>)}
-      <label>کد کالا<input required maxLength={80} dir="ltr" value={item.sku} onChange={(event) => update({ sku:event.target.value })}/></label>
-    </div>
-    {media && onPreview && <><label className="check"><input type="checkbox" checked={item.active} onChange={(event) => update({ active:event.target.checked })}/> فعال و قابل نمایش</label>
-      <fieldset className="option-field"><legend>عکس یا ویدئوی ترکیب</legend>
-        <div className="options variant-photos">
-          <button type="button" aria-pressed={!item.image} aria-haspopup={defaultMedia ? "dialog" : undefined}
-            onClick={() => {
-              if (defaultMedia) onPreview(defaultMedia,"پیش‌فرض کالا",() => update({image:""}));
-              else update({image:""});
-            }}>پیش‌فرض کالا</button>
-          {(item.image && !media.some(entry => entry.url === item.image) ? [...media,{
-            kind:/\.(mp4|webm)(?:[?#]|$)/i.test(item.image) ? "video" as const : "image" as const, url:item.image,
-          }] : media).map((entry,index) => {
-            const label = `${entry.kind === "video" ? "ویدئو" : "عکس"} ${fa(index + 1)}`;
-            return <button key={entry.url} type="button" aria-pressed={item.image === entry.url} aria-haspopup="dialog"
-              aria-label={`پیش‌نمایش ${label}`} onClick={() => onPreview(entry,label,() => update({image:entry.url}))}>
-              {entry.kind === "video" ? <span>▶ {label}</span> : <img src={entry.url} loading="lazy" alt=""/>}
-            </button>;
-          })}
-        </div>
-      </fieldset></>}
+    {onRemove ? <details className="product-editor-details">
+      <summary>جزئیات ترکیب</summary>
+      {extraFields}
+    </details> : extraFields}
+  </div>;
+  if (!media) return offerFields;
+
+  return <div className="variant-offer">
+    <button type="button" className="icon-link variant-media-thumb" aria-haspopup="dialog"
+      aria-label={mediaLabel} title={mediaLabel} onClick={() => setMediaOpen(true)}>
+      {displayedMedia?.kind === "image" ? <img src={displayedMedia.url} alt="" loading="lazy"/>
+        : <span className="image-empty">{displayedMedia ? <Video size={18} aria-hidden="true"/> : <ImagePlus size={18} aria-hidden="true"/>}</span>}
+    </button>
+    {offerFields}
+    {mediaOpen && <VariantMediaPicker media={media} current={currentMedia} defaultMedia={defaultMedia}
+      onSelect={image => update({ image })} onClose={() => setMediaOpen(false)}/>}
   </div>;
 }
 
@@ -315,6 +355,7 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
 }) {
   const router = useRouter();
   const [id,setId] = useState(initial?.id);
+  const [published,setPublished] = useState(initial?.status === "published");
   const [savedOffers,setSavedOffers] = useState(() => new Map(initial?.offers.map(item => [item.id,item])));
   const [title,setTitle] = useState(initial?.title || "");
   const [description,setDescription] = useState(initial?.description || "");
@@ -495,7 +536,8 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
         } else {
           setSimple(empty);
         }
-        setFeedback({ success:status === "published" ? "کالا منتشر شد." : "پیش‌نویس ذخیره شد." });
+        setFeedback({ success:status === "draft" ? "پیش‌نویس ذخیره شد." : published ? "تغییرات ذخیره شد." : "کالا منتشر شد." });
+        setPublished(status === "published");
         if (!id) router.replace(`/admin/products/${result.id}`);
         else router.refresh();
       } catch { setFeedback({ error:"ارتباط با فروشگاه برقرار نشد." }); }
@@ -509,7 +551,12 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
         disabled={pending || busy > 0 || textPending}>پر کردن فرم از باسلام</PendingButton>
       {importMessage && <p role="status">{importMessage}</p>}
     </form>}
-    <form onSubmit={submit} className="flow editor">
+    <form onSubmit={submit} onInvalid={(event) => {
+      if (event.target instanceof HTMLElement) {
+        const section = event.target.closest("details");
+        if (section) section.open = true;
+      }
+    }} className="flow editor product-editor">
     <fieldset className="panel flow" disabled={pending || busy > 0}>
       <h2>اطلاعات کالا</h2>
       <PendingButton type="button" className="button" busy={textPending} pendingLabel="در حال نوشتن پیشنهادها…"
@@ -534,51 +581,6 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
           setImageAlt(alt);
           setGallery(before => before.map(entry => entry.kind === "image" && entry.url === image ? { ...entry,alt } : entry));
         }}/>}
-    </fieldset>
-    <fieldset className="panel flow" disabled={pending || busy > 0}>
-      <h2>نمایش در جست‌وجو</h2>
-      <label>عنوان سئو (اختیاری)<input id="product-seo-title" value={seoTitle} maxLength={seoTitleLimit}
-        onChange={event => setSeoTitle(event.target.value)}/></label>
-      <SeoSuggestion suggestion={suggestions?.seoTitle !== seoTitle ? suggestions?.seoTitle : undefined} onApply={setSeoTitle}/>
-      <label>توضیح متا (اختیاری)<textarea id="product-seo-description" value={seoDescription} rows={3} maxLength={seoDescriptionLimit}
-        onChange={event => setSeoDescription(event.target.value)}/></label>
-      <SeoSuggestion suggestion={suggestions?.seoDescription !== seoDescription ? suggestions?.seoDescription : undefined} onApply={setSeoDescription}/>
-      <div className="seo-preview">
-        <strong>پیش‌نمایش تقریبی نتیجهٔ جست‌وجو</strong>
-        <small dir="ltr">{new URL(storeUrl).hostname}</small>
-        <p><bdi>{search.title ? `${search.title} | ${storeName}` : storeName}</bdi></p>
-        <p>{title.trim() || description.trim() || seoDescription.trim() ? search.description : ""}</p>
-      </div>
-    </fieldset>
-    <fieldset className="panel flow" disabled={pending || busy > 0}>
-      <h2>لینک‌های خرید</h2>
-      <label>لینک خرید از باسلام (اختیاری)
-        <input type="url" dir="ltr" maxLength={2048} value={basalamUrl} onChange={event => setBasalamUrl(event.target.value)}/>
-      </label>
-      <div className="form-grid">
-        <label>لینک خرید جایگزین (اختیاری)
-          <input type="url" dir="ltr" maxLength={2048} value={alternativeUrl} onChange={event => setAlternativeUrl(event.target.value)}/>
-        </label>
-        <label>نوع خرید جایگزین
-          <select value={purchaseType} disabled={!alternativeUrl.trim()} required onChange={event => setPurchaseType(event.target.value as PurchaseType | "")}>
-            <option value="">انتخاب نوع خرید</option>
-            {Object.entries(purchaseTypes).map(([type,label]) => <option key={type} value={type}>{label}</option>)}
-          </select>
-        </label>
-      </div>
-    </fieldset>
-    <fieldset className="panel" disabled={pending || busy > 0}>
-      <MediaEditor items={gallery} productTitle={title} onChange={next => {
-        const nextCover = next.find(entry => entry.kind === "image" && entry.url === image);
-        const previousCover = gallery.find(entry => entry.kind === "image" && entry.url === image);
-        if (nextCover?.kind === "image" && previousCover?.kind === "image" && nextCover.alt !== previousCover.alt) {
-          setImageAlt(nextCover.alt ?? "");
-        }
-        const removed = gallery.filter(old => !next.some(item => item.url === old.url)).map(item => item.url);
-        if (removed.length) setVariants(before => before.map(item =>
-          item.image !== image && removed.includes(item.image) ? {...item,image:""} : item));
-        setGallery(next);
-      }} onBusy={changeBusy} onPreview={showPreview}/>
     </fieldset>
     {kind === "simple" ? <fieldset className="panel flow" disabled={pending || importing}>
       <h2>قیمت و موجودی</h2><OfferFields key={simple.id} item={{ ...simple,active:false }} update={(patch) => setSimple((before) => ({ ...before,...patch }))}/>
@@ -611,40 +613,83 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
           </select></label>)}</div>}
         <button type="button" className="button" onClick={addManual}><Plus size={17}/> افزودن ترکیب دستی</button>
         {variantError && <p className="notice error" role="alert">{variantError}</p>}
-        {variants.map((variant) => <details className="variant flow" key={variant.id} data-unavailable={!variant.active || variant.stock <= 0}>
-          <summary>
+        {variants.map((variant) => <fieldset className="variant" key={variant.id}>
+          <legend>
             {attributes.map(a => `${a.name}: ${a.values.find(v => v.id === variant.options[a.id])?.name || "—"}`).join(" / ")}
-            <span className="muted">{variant.active ? "فعال" : "غیرفعال"}</span>
-            <span className="variant-facts">
-              <span>قیمت <b>{money(effectivePrice(variant))}</b></span>
-              <span>موجودی کل <b>{fa(variant.stock)}</b></span>
-              {variant.image && (gallery.some(entry => entry.url === variant.image && entry.kind === "video") ? <span>▶ ویدئوی ترکیب</span> : <img src={variant.image} alt="عکس ترکیب" loading="lazy"/>)}
-            </span>
-          </summary>
-          <OfferFields item={variant} media={variantMedia} defaultMedia={defaultMedia} onPreview={showPreview} update={(patch) =>
-            setVariants((before) => before.map((item) => item.id === variant.id ? { ...item,...patch } : item))}/>
-          <button type="button" className="button danger" onClick={() => setVariants((before) => before.filter((item) => item.id !== variant.id))}>
-            <Trash2 size={16}/> حذف ترکیب</button>
-        </details>)}
+          </legend>
+          <OfferFields item={variant} media={variantMedia} defaultMedia={defaultMedia}
+            update={(patch) => setVariants((before) => before.map((item) => item.id === variant.id ? { ...item,...patch } : item))}
+            onRemove={() => setVariants((before) => before.filter((item) => item.id !== variant.id))}/>
+        </fieldset>)}
       </fieldset>
     </>}
-    <fieldset className="panel flow" disabled={pending || busy > 0}>
-      <h2>سئو قبل از انتشار</h2>
-      <PendingButton type="button" className="button" busy={reviewPending} pendingLabel="در حال بررسی عنوان…"
-        onClick={reviewSeo}>بررسی قبل از انتشار</PendingButton>
-      {seoReview && <div aria-live="polite">
-        {issues.length > 0 ? <ul>{issues.map(issue => <li key={issue.text}><a href={`#${issue.target}`}>{issue.text}</a></li>)}</ul>
-          : <p>در بررسی فعلی مورد قابل‌اصلاحی پیدا نشد.</p>}
-        {titleReview?.title === search.title && titleReview.error && <p className="notice error">{titleReview.error}</p>}
-      </div>}
+    <fieldset className="panel" disabled={pending || busy > 0}>
+      <MediaEditor items={gallery} productTitle={title} onChange={next => {
+        const nextCover = next.find(entry => entry.kind === "image" && entry.url === image);
+        const previousCover = gallery.find(entry => entry.kind === "image" && entry.url === image);
+        if (nextCover?.kind === "image" && previousCover?.kind === "image" && nextCover.alt !== previousCover.alt) {
+          setImageAlt(nextCover.alt ?? "");
+        }
+        const removed = gallery.filter(old => !next.some(item => item.url === old.url)).map(item => item.url);
+        if (removed.length) setVariants(before => before.map(item =>
+          item.image !== image && removed.includes(item.image) ? {...item,image:""} : item));
+        setGallery(next);
+      }} onBusy={changeBusy} onPreview={showPreview}/>
     </fieldset>
-    {feedback.error && <p className="notice error" role="alert">{feedback.error}</p>}
-    {feedback.success && <p className="notice" role="status">{feedback.success}</p>}
-    <div className="editor-buttons">
-      <PendingButton type="submit" className="button" value="draft" disabled={pending || busy > 0}
-        busy={pending && submitting === "draft"} pendingLabel="در حال ذخیره…">ذخیرهٔ پیش‌نویس</PendingButton>
-      <PendingButton type="submit" className="button primary" value="published" disabled={pending || busy > 0}
-        busy={pending && submitting === "published"} pendingLabel="در حال انتشار…"><Save size={17}/> انتشار کالا</PendingButton>
+    <details className="panel product-editor-details">
+      <summary>سئو و نمایش در جست‌وجو</summary>
+      <fieldset className="flow" disabled={pending || busy > 0}>
+        <label>عنوان سئو (اختیاری)<input id="product-seo-title" value={seoTitle} maxLength={seoTitleLimit}
+          onChange={event => setSeoTitle(event.target.value)}/></label>
+        <SeoSuggestion suggestion={suggestions?.seoTitle !== seoTitle ? suggestions?.seoTitle : undefined} onApply={setSeoTitle}/>
+        <label>توضیح متا (اختیاری)<textarea id="product-seo-description" value={seoDescription} rows={3} maxLength={seoDescriptionLimit}
+          onChange={event => setSeoDescription(event.target.value)}/></label>
+        <SeoSuggestion suggestion={suggestions?.seoDescription !== seoDescription ? suggestions?.seoDescription : undefined} onApply={setSeoDescription}/>
+        <div className="seo-preview">
+          <strong>پیش‌نمایش تقریبی نتیجهٔ جست‌وجو</strong>
+          <small dir="ltr">{new URL(storeUrl).hostname}</small>
+          <p><bdi>{search.title ? `${search.title} | ${storeName}` : storeName}</bdi></p>
+          <p>{title.trim() || description.trim() || seoDescription.trim() ? search.description : ""}</p>
+        </div>
+        <PendingButton type="button" className="button" busy={reviewPending} pendingLabel="در حال بررسی عنوان…"
+          onClick={reviewSeo}>بررسی قبل از انتشار</PendingButton>
+        {seoReview && <div aria-live="polite">
+          {issues.length > 0 ? <ul className="notice error seo-issues">{issues.map(issue => <li key={issue.text}><a href={`#${issue.target}`}>{issue.text}</a></li>)}</ul>
+            : <p>در بررسی فعلی مورد قابل‌اصلاحی پیدا نشد.</p>}
+          {titleReview?.title === search.title && titleReview.error && <p className="notice error">{titleReview.error}</p>}
+        </div>}
+      </fieldset>
+    </details>
+    <details className="panel product-editor-details">
+      <summary>لینک‌های خرید</summary>
+      <fieldset className="flow" disabled={pending || busy > 0}>
+        <label>لینک خرید از باسلام (اختیاری)
+          <input type="url" dir="ltr" maxLength={2048} value={basalamUrl} onChange={event => setBasalamUrl(event.target.value)}/>
+        </label>
+        <div className="form-grid">
+          <label>لینک خرید جایگزین (اختیاری)
+            <input type="url" dir="ltr" maxLength={2048} value={alternativeUrl} onChange={event => setAlternativeUrl(event.target.value)}/>
+          </label>
+          <label>نوع خرید جایگزین
+            <select value={purchaseType} disabled={!alternativeUrl.trim()} required onChange={event => setPurchaseType(event.target.value as PurchaseType | "")}>
+              <option value="">انتخاب نوع خرید</option>
+              {Object.entries(purchaseTypes).map(([type,label]) => <option key={type} value={type}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+    </details>
+    <div className="product-editor-save">
+      {feedback.error && <p className="notice error" role="alert">{feedback.error}</p>}
+      {feedback.success && <p className="notice" role="status">{feedback.success}</p>}
+      <div className="editor-buttons">
+        <PendingButton type="submit" className="button" value="draft" disabled={pending || busy > 0}
+          busy={pending && submitting === "draft"} pendingLabel="در حال ذخیره…">ذخیرهٔ پیش‌نویس</PendingButton>
+        <PendingButton type="submit" className="button primary" value="published" disabled={pending || busy > 0}
+          busy={pending && submitting === "published"} pendingLabel={published ? "در حال ذخیره…" : "در حال انتشار…"}>
+          <Save size={17}/> {published ? "ذخیرهٔ تغییرات" : "انتشار کالا"}
+        </PendingButton>
+      </div>
     </div>
   </form>
   {preview && <MediaPreviewDialog {...preview} onClose={() => setPreview(null)}/>}

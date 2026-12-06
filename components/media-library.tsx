@@ -1,25 +1,41 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ImagePlus, X } from "lucide-react";
 import type { ProductMedia } from "@/lib/product-media";
 import { fa } from "@/lib/shared";
+import { PendingButton } from "./pending-button";
 
 type MediaPage = { items: ProductMedia[]; nextCursor: string | null };
 
-export function MediaLibrary({ selected, imagesOnly = false, onSelect, onClose }: {
+export async function uploadMedia(file: File): Promise<ProductMedia> {
+  const response = await fetch("/api/uploads",{
+    method:"POST", headers:{ "Content-Type":"application/octet-stream" }, body:file,
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "بارگذاری فایل انجام نشد.");
+  return result;
+}
+
+export function MediaLibrary({ selected, imagesOnly = false, onSelect, onBusy, onClose }: {
   selected: ProductMedia[];
   imagesOnly?: boolean;
-  onSelect: (media: ProductMedia) => void;
+  onSelect: (media: ProductMedia[]) => void;
+  onBusy: (busy: boolean) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const title = useId();
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const page = cursors.length;
   const cursor = cursors[page - 1];
   const [result, setResult] = useState<MediaPage | null>(null);
   const [failed, setFailed] = useState(false);
+  const [progress,setProgress] = useState("");
+  const [errors,setErrors] = useState<string[]>([]);
+  const select = useRef(onSelect);
+  useLayoutEffect(() => { select.current = onSelect; }, [onSelect]);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -48,13 +64,49 @@ export function MediaLibrary({ selected, imagesOnly = false, onSelect, onClose }
     setCursors(next);
   }
 
-  return <dialog ref={dialog} className="admin-media-dialog" aria-labelledby={title} onClose={onClose}>
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    const added: ProductMedia[] = [];
+    const failures: string[] = [];
+    onBusy(true);
+    try {
+      for (const [index,file] of files.entries()) {
+        setProgress(`بارگذاری ${fa(index+1)} از ${fa(files.length)}`);
+        try {
+          const media = await uploadMedia(file);
+          if (imagesOnly && media.kind !== "image") throw new Error("برای این فیلد یک عکس انتخاب کنید.");
+          added.push(media);
+        } catch (error) {
+          failures.push(`${file.name} · ${error instanceof Error ? error.message : "بارگذاری انجام نشد."}`);
+        }
+      }
+      if (added.length) select.current(added);
+      setErrors(failures);
+      if (!failures.length) dialog.current?.close();
+    } finally {
+      onBusy(false);
+      setProgress("");
+    }
+  }
+
+  return <dialog ref={dialog} className="admin-media-dialog" aria-labelledby={title} onClose={onClose}
+    onCancel={event => { if (progress) event.preventDefault(); }}>
     <div className="section-head">
-      <h2 id={title}>انتخاب از رسانه‌های موجود</h2>
-      <button type="button" className="icon-link" aria-label="بستن فهرست رسانه‌ها" onClick={() => dialog.current?.close()}>
+      <h2 id={title}>{imagesOnly ? "انتخاب یا بارگذاری عکس" : "انتخاب یا بارگذاری عکس و ویدئو"}</h2>
+      <button type="button" className="icon-link" aria-label="بستن فهرست رسانه‌ها" disabled={!!progress} onClick={() => dialog.current?.close()}>
         <X size={20}/>
       </button>
     </div>
+    <input ref={input} type="file" hidden multiple={!imagesOnly}
+      accept={imagesOnly ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,video/mp4,video/webm,.mp4,.webm"}
+      onChange={event => {
+        const files = Array.from(event.target.files || []);
+        event.target.value = "";
+        void addFiles(files);
+      }}/>
+    <PendingButton type="button" className="button" busy={!!progress} pendingLabel={progress}
+      onClick={() => input.current?.click()}><ImagePlus size={18}/> بارگذاری فایل جدید</PendingButton>
+    {errors.length > 0 && <ul className="notice error" role="alert">{errors.map((error,index) => <li key={index}>{error}</li>)}</ul>}
     {failed && <p className="notice error" role="alert">دریافت فهرست رسانه‌ها انجام نشد.</p>}
     {!failed && !result && <p role="status">در حال دریافت فهرست رسانه‌ها…</p>}
     {result && result.items.length === 0 && <p role="status">در این صفحه فایلی وجود ندارد.</p>}
@@ -63,9 +115,9 @@ export function MediaLibrary({ selected, imagesOnly = false, onSelect, onClose }
         const added = selected.some(item => item.url === media.url);
         const label = `${media.kind === "image" ? "عکس" : "ویدئو"} ${fa(index + 1)}`;
         return <li key={media.url}>
-          <button type="button" className="button media-library-item" disabled={added}
+          <button type="button" className="button media-library-item" disabled={added || !!progress}
             onClick={() => {
-              onSelect(media);
+              onSelect([media]);
               if (imagesOnly) dialog.current?.close();
             }} aria-label={`${added ? "اضافه شده" : "انتخاب"}، ${label}`}>
             {media.kind === "image" ? <img src={media.url} loading="lazy" alt=""/>
