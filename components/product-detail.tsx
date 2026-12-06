@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Minus, PackageCheck, Play, Plus, Share2, ShoppingBag, Store, Tag, Truck, X } from "lucide-react";
 import { effectivePrice, startingPrice } from "@/lib/product-pricing";
 import { fa, selectionKey, type Product } from "@/lib/shared";
-import { isOptimizableProductImage, offerMedia, productImageAlt, type ProductMedia } from "@/lib/product-media";
+import { isOptimizableProductImage, productImageAlt, productMedia } from "@/lib/product-media";
 import { productUrl } from "@/lib/product-url";
 import { useCart } from "./cart-context";
 import { ProductImage } from "./product-image";
@@ -32,14 +32,7 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
   const quantity = Math.min(requestedQuantity,remaining);
   const canAdd = ready && quantity > 0;
 
-  const media = new Map<string,ProductMedia>();
-  const first = product.gallery[0];
-  if (first?.kind === "video") media.set(first.url,first);
-  if (product.image) media.set(product.image,{ kind:"image",url:product.image });
-  for (const item of product.gallery) media.set(item.url,item);
-  for (const offer of active) {
-    if (offer.image && !media.has(offer.image)) media.set(offer.image,offerMedia(product.gallery,offer.image));
-  }
+  const media = productMedia(product.image, product.gallery, active.map(offer => offer.image));
   const gallery = [...media.values()];
   const displayed = media.get(photo || current?.image || "") ?? gallery[0];
   const photos = gallery.filter((item) => item.kind === "image");

@@ -12,7 +12,7 @@ const storeIcon = { url: "/apple-icon.png", type: "image/png", sizes: "180x180" 
 export const metadata: Metadata = {
   title: "فروشگاه آنلاین",
   referrer: "no-referrer",
-  icons: { icon: storeIcon, apple: storeIcon },
+  icons: { icon: "/favicon.ico", apple: storeIcon },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

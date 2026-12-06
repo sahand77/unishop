@@ -10,6 +10,18 @@ export function offerMedia(gallery: ProductMedia[], url: string): ProductMedia {
     ?? { kind: /\.(mp4|webm)(?:[?#]|$)/i.test(url) ? "video" : "image", url };
 }
 
+export function productMedia(image: string, gallery: ProductMedia[], offerImages: string[]) {
+  const media = new Map<string, ProductMedia>();
+  const first = gallery[0];
+  if (first?.kind === "video") media.set(first.url, first);
+  if (image) media.set(image, { kind: "image", url: image });
+  for (const item of gallery) media.set(item.url, item);
+  for (const url of offerImages) {
+    if (url && !media.has(url)) media.set(url, offerMedia(gallery, url));
+  }
+  return media;
+}
+
 export const mediaFormats = {
   jpg: "image/jpeg", png: "image/png", webp: "image/webp",
   mp4: "video/mp4", webm: "video/webm",
