@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ArrowLeft, CalendarDays, CreditCard, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { checkout, getCartAvailability, getQuote } from "@/app/actions";
 import { fa, money, provinces, type Quote } from "@/lib/shared";
+import type { PaymentProvider } from "@/lib/checkout";
 import { useCart } from "./cart-context";
 import { PendingButton } from "./pending-button";
 import { ProvinceCityFields } from "./province-city-fields";
@@ -135,11 +136,13 @@ const digits = (value: string) => value.replace(/[۰-۹]/g,(char) => String(char
 const paymentOptions = [
   { id: "zarinpal", name: "زرین‌پال", description: "پرداخت یکجا", Icon: CreditCard },
   { id: "digipay", name: "دیجی‌پی", description: "خرید اقساطی", Icon: CalendarDays },
+  { id: "torobpay", name: "ترب‌پی", description: "خرید اقساطی", Icon: CalendarDays },
 ] as const;
 
-export function CheckoutScreen({ saved, customerId, digipay }: {
+export function CheckoutScreen({ saved, customerId, digipay, torobpay }: {
   saved: import("@/lib/profile").SavedAddress[]; customerId: string | null;
   digipay: Awaited<ReturnType<typeof import("@/lib/digipay").digipayStatus>>;
+  torobpay: Awaited<ReturnType<typeof import("@/lib/torobpay").torobpayStatus>>;
 }) {
   const { items, ready } = useCart();
   const draftKey = checkoutDraftKey(customerId);
@@ -155,8 +158,11 @@ export function CheckoutScreen({ saved, customerId, digipay }: {
   const [redirecting,setRedirecting] = useState(false);
   const busy = pending || redirecting;
   const [attempt,setAttempt] = useState("");
-  const [provider, setProvider] = useState<"zarinpal" | "digipay">("zarinpal");
-  const selectedProvider = digipay === "ready" ? provider : "zarinpal";
+  const [provider, setProvider] = useState<PaymentProvider>("zarinpal");
+  const availability = { zarinpal: "ready", digipay, torobpay };
+  const selectedProvider = availability[provider] === "ready" ? provider : "zarinpal";
+  const visiblePaymentOptions = paymentOptions.filter(({ id }) => availability[id] !== "disabled");
+  const insecurePaymentOptions = visiblePaymentOptions.filter(({ id }) => availability[id] === "requires_https");
   const lines = items.map(({ id,quantity }) => ({ id,quantity }));
   const pendingCode = discountCode.trim();
   const hasUnappliedCode = !!pendingCode && pendingCode !== appliedCode;
@@ -279,12 +285,12 @@ export function CheckoutScreen({ saved, customerId, digipay }: {
       {pricing?.discount && <p><span>تخفیف <bdi>{pricing.discount.code}</bdi></span><strong>{money(pricing.discount.amount)}</strong></p>}
       {calculating && appliedCode && <div role="status">در حال بررسی کد تخفیف…</div>}
       {pricing && <p className="total"><span>مبلغ پرداخت</span><strong>{money(pricing.total)}</strong></p>}
-      {digipay !== "disabled" && pricing?.total !== 0 && <fieldset className="checkout-payment" disabled={busy}
-        aria-describedby={digipay === "requires_https" ? "digipay-availability" : undefined}>
+      {visiblePaymentOptions.length > 1 && pricing?.total !== 0 && <fieldset className="checkout-payment" disabled={busy}
+        aria-describedby={insecurePaymentOptions.length ? "checkout-payment-availability" : undefined}>
         <legend>روش پرداخت</legend>
         <div className="checkout-payment-options">
-          {paymentOptions.map(({ id, name, description, Icon }) => {
-            const unavailable = id === "digipay" && digipay !== "ready";
+          {visiblePaymentOptions.map(({ id, name, description, Icon }) => {
+            const unavailable = availability[id] !== "ready";
             return <label key={id} className="checkout-payment-option">
               <Icon aria-hidden="true" className="checkout-payment-icon" size={20}/>
               <input type="radio" name="payment-provider" value={id} checked={selectedProvider === id} disabled={unavailable}
@@ -293,8 +299,9 @@ export function CheckoutScreen({ saved, customerId, digipay }: {
             </label>;
           })}
         </div>
-        {digipay === "requires_https" &&
-          <div className="checkout-payment-note" id="digipay-availability">دیجی‌پی فقط روی نسخهٔ امن فروشگاه در دسترس است.</div>}
+        {insecurePaymentOptions.length > 0 && <div className="checkout-payment-note" id="checkout-payment-availability">
+          برای پرداخت با {insecurePaymentOptions.map(({ name }) => name).join(" و ")} از نسخهٔ امن فروشگاه استفاده کنید.
+        </div>}
       </fieldset>}
       {currentPricing?.error && <div className="notice error" role="alert">{currentPricing.error} <button type="button"
         className="button" onClick={() => setQuoteRetry(count => count+1)}>تلاش دوباره</button></div>}

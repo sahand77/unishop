@@ -189,5 +189,11 @@ export async function migrate() {
       ALTER TABLE offers DROP COLUMN reserved;
       INSERT INTO schema_migrations VALUES (19);
     `);
+    if (!versions.has(20)) await client.query(`
+      ALTER TABLE orders DROP CONSTRAINT orders_payment_provider_check;
+      ALTER TABLE orders ADD CONSTRAINT orders_payment_provider_check
+        CHECK (payment_provider IN ('zarinpal','digipay','torobpay'));
+      INSERT INTO schema_migrations VALUES (20);
+    `);
   });
 }

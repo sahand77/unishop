@@ -1,13 +1,15 @@
 import { SettingsFormBoundary } from "@/components/settings-navigation";
-import { DigipaySettingsForm, IntegrationForm } from "@/components/admin-forms";
+import { InstallmentSettingsForm, IntegrationForm } from "@/components/admin-forms";
 import { requireAdmin } from "@/lib/auth";
 import { digipayStatus } from "@/lib/digipay";
 import { credentialSource } from "@/lib/integration-settings";
+import { torobpayStatus } from "@/lib/torobpay";
 
 export default async function PaymentSettings() {
   await requireAdmin();
-  const [zarinpal, digipay, digipayAvailability] = await Promise.all([
+  const [zarinpal, digipay, digipayAvailability, torobpay, torobpayAvailability] = await Promise.all([
     credentialSource("zarinpal"), credentialSource("digipay"), digipayStatus(),
+    credentialSource("torobpay"), torobpayStatus(),
   ]);
   return <>
     <h2>پرداخت</h2>
@@ -19,7 +21,12 @@ export default async function PaymentSettings() {
     <section className="panel flow">
       <h3>درگاه اقساطی دیجی‌پی</h3>
       {digipayAvailability === "requires_https" && <p>گزینهٔ دیجی‌پی فعال است. برای پرداخت، نشانی بازگشت فروشگاه باید HTTPS باشد.</p>}
-      <SettingsFormBoundary><DigipaySettingsForm source={digipay} enabled={digipayAvailability !== "disabled"}/></SettingsFormBoundary>
+      <SettingsFormBoundary><InstallmentSettingsForm provider="digipay" source={digipay} enabled={digipayAvailability !== "disabled"}/></SettingsFormBoundary>
+    </section>
+    <section className="panel flow">
+      <h3>درگاه اقساطی ترب‌پی</h3>
+      {torobpayAvailability === "requires_https" && <p>گزینهٔ ترب‌پی فعال است. برای پرداخت، نشانی بازگشت فروشگاه باید HTTPS باشد.</p>}
+      <SettingsFormBoundary><InstallmentSettingsForm provider="torobpay" source={torobpay} enabled={torobpayAvailability !== "disabled"}/></SettingsFormBoundary>
     </section>
   </>;
 }

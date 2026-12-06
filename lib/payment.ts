@@ -5,6 +5,7 @@ import { order, reopenPayment, settle, settlePayment, type Mode, type Order } fr
 import { readCredential } from "./integration-settings";
 import { readStoreName } from "./store-settings";
 import { startDigipay, verifyDigipay } from "./digipay";
+import { startTorobpay, verifyTorobpay } from "./torobpay";
 
 export function paymentMode(): Mode {
   const mode = process.env.PAYMENT_MODE || "sandbox";
@@ -37,6 +38,9 @@ const callbackPath = "/payment/return";
 export const receiptPath = (item: Order) => `/orders/${item.id}?token=${item.secret}`;
 
 export function gatewayLink(item: Order) {
+  if (item.payment_provider === "torobpay") {
+    return (item.status === "pending" && item.payment_redirect) || receiptPath(item);
+  }
   if (item.payment_provider === "digipay") return item.payment_redirect ?? receiptPath(item);
   if (!item.authority) return receiptPath(item);
   if (item.mode === "simulator") return `/payment/simulator/${item.id}?token=${item.secret}`;
@@ -61,6 +65,7 @@ async function call(mode: Mode, merchantId: string | null, endpoint: "request" |
 }
 
 export async function initiate(item: Order) {
+  if (item.payment_provider === "torobpay") return startTorobpay(item);
   if (item.payment_provider === "digipay") return startDigipay(item);
   const finish = (status: Order["status"], note: string, reference: string | null = null) =>
     settle(item.id, status, note, reference, item);
@@ -117,6 +122,7 @@ async function inquireLivePayment(item: Order, authority: string) {
 }
 
 export async function recheck(item: Order) {
+  if (item.payment_provider === "torobpay") return verifyTorobpay(item);
   if (item.payment_provider === "digipay") return verifyDigipay(item);
   if (item.authority) return item.mode === "live" ? inquireLivePayment(item, item.authority) : verify(item);
   const now = Date.now();
@@ -126,6 +132,7 @@ export async function recheck(item: Order) {
 }
 
 export async function verify(item: Order, returnedStatus?: string) {
+  if (item.payment_provider === "torobpay") return verifyTorobpay(item, returnedStatus);
   if (item.payment_provider === "digipay") return verifyDigipay(item);
   if (!item.authority) return (await order(item.id))!;
   const authority = item.authority;
@@ -151,6 +158,7 @@ export async function verify(item: Order, returnedStatus?: string) {
 }
 export async function resumePayment(item: Order) {
   if (item.status === "paid" || item.status === "canceled" || item.fulfillment_status === "canceled") return item;
+  if (item.payment_provider === "torobpay") return verifyTorobpay(item);
   if (item.payment_provider === "digipay") return verifyDigipay(item);
   const checked = item.status === "failed" ? item
     : item.authority ? await verify(item) : await recheck(item);

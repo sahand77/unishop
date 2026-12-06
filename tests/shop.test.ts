@@ -16,6 +16,7 @@ import { digipayStatus, receiveDigipay } from "../lib/digipay";
 import { migrate } from "../lib/migrations";
 import { productStructuredData } from "../lib/product-structured-data";
 import { initiate, recheck, resumePayment, verify } from "../lib/payment";
+import { torobpayStatus } from "../lib/torobpay";
 import { rules, saveRule } from "../lib/shipping";
 
 const testUrl = process.env.TEST_DATABASE_URL;
@@ -591,6 +592,74 @@ test("دیجی‌پی مبلغ و شناسه را بررسی می‌کند و ف
   const results = await Promise.all([receiveDigipay(pending, callback), receiveDigipay(pending, callback)]);
   assert.deepEqual(results.map(result => result.status), ["paid", "paid"]);
   assert.equal((await order(item.id))?.reference, trackingCode);
+  assert.equal((await product(id))?.offers[0].stock, 0);
+});
+
+test("ترب‌پی پس از قطع ارتباط در تسویه، پرداخت را با استعلام و فقط یک بار ثبت می‌کند", async t => {
+  const previousUrl = process.env.APP_URL;
+  const previousDir = process.env.UNISHOP_DATA_DIR;
+  const directory = await mkdtemp(join(tmpdir(), "unishop-torobpay-"));
+  process.env.UNISHOP_DATA_DIR = directory;
+  t.after(async () => {
+    process.env.APP_URL = previousUrl;
+    if (previousDir === undefined) delete process.env.UNISHOP_DATA_DIR;
+    else process.env.UNISHOP_DATA_DIR = previousDir;
+    await rm(directory, { recursive: true, force: true });
+  });
+  await saveCredential("torobpay", JSON.stringify({
+    clientId: "example", clientSecret: "example", username: "example", password: "example", enabled: true,
+  }));
+  assert.equal(await torobpayStatus(), "requires_https");
+  process.env.APP_URL = "https://shop.example";
+  assert.equal(await torobpayStatus(), "ready");
+  const { id, lines } = await inventory();
+  const shown = await quote(lines, customer.province);
+  const item = (await createOrder({ customer, lines, shown, attempt: randomUUID(), mode: "live", provider: "torobpay" })).order!;
+  const ticket = "example-torobpay";
+  let gatewayStatus = "PENDING";
+  let statusAmount = item.amount;
+  let settleCalls = 0;
+  t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    assert.equal(url.origin, "https://cpg.torobpay.com");
+    if (url.pathname === "/api/online/v1/oauth/token") {
+      assert.equal(new URLSearchParams(String(init.body)).get("scope"), "online-merchant");
+      return Response.json({ access_token: "example" });
+    }
+    if (url.pathname.endsWith("/status")) {
+      assert.equal(url.searchParams.get("paymentToken"), ticket);
+      return Response.json({ successful: true, response: {
+        status: gatewayStatus, amount: statusAmount, transactionId: item.id, referenceNumber: "example-reference",
+      } });
+    }
+    const body = JSON.parse(String(init.body));
+    if (url.pathname.endsWith("/token")) {
+      assert.equal(body.amount, item.amount);
+      assert.equal(body.cartList[0].cartItems[0].amount, item.quote.items[0].price * 10);
+      assert.equal(body.transactionId, item.id);
+      assert.equal(new URL(body.returnURL).pathname, "/payment/torobpay/return");
+      return Response.json({ successful: true, response: {
+        amount: item.amount, paymentToken: ticket, paymentPageUrl: "https://payment.torobpay.com/example",
+      } });
+    }
+    assert.equal(body.paymentToken, ticket);
+    if (url.pathname.endsWith("/verify")) return Response.json({ successful: true });
+    assert.ok(url.pathname.endsWith("/settle"));
+    settleCalls++;
+    gatewayStatus = "SETTLE";
+    throw new Error("Connection interrupted");
+  });
+  const pending = await initiate(item);
+  assert.equal(pending.authority, ticket);
+  assert.equal(await cancelOrder(item.id), false);
+  assert.equal((await verify(pending, "OK")).status, "review");
+  assert.equal((await product(id))?.offers[0].stock, 1);
+  statusAmount++;
+  assert.equal((await recheck(pending)).status, "review");
+  statusAmount = item.amount;
+  const results = await Promise.all([recheck(pending), recheck(pending)]);
+  assert.deepEqual(results.map(result => result.status), ["paid", "paid"]);
+  assert.equal((await order(item.id))?.reference, "example-reference");
+  assert.equal(settleCalls, 1);
   assert.equal((await product(id))?.offers[0].stock, 0);
 });
 

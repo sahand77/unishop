@@ -6,7 +6,7 @@ import { db } from "./db";
 import { dataDir } from "./uploads";
 
 export type Integration = "zarinpal" | "sms";
-type StoredIntegration = Integration | "digipay";
+type StoredIntegration = Integration | "digipay" | "torobpay";
 export type CredentialSource = "panel" | "environment" | "missing";
 
 function environmentCredential(integration: StoredIntegration) {

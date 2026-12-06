@@ -14,6 +14,7 @@ import { parseEnamadEmbed } from "@/lib/enamad";
 import { readCredential, saveCredential, type Integration } from "@/lib/integration-settings";
 import { gatewayLink, initiate, paymentMode, recheck, resumePayment, verify, validateGateway } from "@/lib/payment";
 import { digipayStatus, reportDigipayDelivery } from "@/lib/digipay";
+import { torobpayCredentials, torobpayStatus } from "@/lib/torobpay";
 import { saveRule } from "@/lib/shipping";
 import { homeSeoTag, saveHomeSeo, saveStoreEnamad, saveStoreFooter, saveStoreIdentity, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
 import { customerPaymentLabels, fa, type Quote } from "@/lib/shared";
@@ -151,6 +152,23 @@ export async function putDigipaySettings(_previous: { text: string; error?: bool
   revalidatePath("/admin/settings/payments");
   revalidatePath("/checkout");
   return { text: "تنظیمات دیجی‌پی ذخیره شد." };
+}
+
+export async function putTorobpaySettings(_previous: { text: string; error?: boolean }, form: FormData) {
+  await requireAdmin();
+  try {
+    const stored = await readCredential("torobpay");
+    const submitted = Object.entries(torobpayCredentials.shape).map(([key]) => [key, form.get(key)] as const);
+    const values = Object.fromEntries(submitted.filter(([, value]) => value !== null && value !== ""));
+    const parsed = torobpayCredentials.safeParse({ ...(stored ? JSON.parse(stored) : {}), ...values });
+    if (!parsed.success) return { text: "کد پذیرنده، کلید، نام کاربری و رمز عبور ترب‌پی را بررسی کنید.", error: true };
+    await saveCredential("torobpay", JSON.stringify({ ...parsed.data, enabled: form.get("enabled") === "on" }));
+  } catch {
+    return { text: "تنظیمات ترب‌پی ذخیره نشد. دوباره تلاش کنید.", error: true };
+  }
+  revalidatePath("/admin/settings/payments");
+  revalidatePath("/checkout");
+  return { text: "تنظیمات ترب‌پی ذخیره شد." };
 }
 
 export async function putCategory(_previous: { text: string; error?: boolean }, form: FormData) {
@@ -307,15 +325,16 @@ export async function checkout(input: {
   if (!shown.success) return { error: "مبلغ سفارش معتبر نیست. هزینهٔ ارسال را دوباره محاسبه کنید." };
   if (!z.uuid().safeParse(input.attempt).success) return { error: "شناسهٔ ثبت سفارش معتبر نیست." };
   try {
-    if (input.provider !== undefined && input.provider !== "zarinpal" && input.provider !== "digipay") {
+    if (input.provider !== undefined && input.provider !== "zarinpal" && input.provider !== "digipay" && input.provider !== "torobpay") {
       return { error: "روش پرداخت معتبر نیست." };
     }
-    const provider = shown.data.total > 0 && input.provider === "digipay" ? "digipay" : "zarinpal";
-    const mode = provider === "digipay" ? "live" : paymentMode();
-    if (provider === "digipay") {
-      const status = await digipayStatus();
-      if (status === "disabled") return { error: "درگاه دیجی‌پی فعال نیست." };
-      if (status === "requires_https") return { error: "پرداخت دیجی‌پی به نشانی HTTPS فروشگاه نیاز دارد." };
+    const provider = shown.data.total > 0 ? input.provider ?? "zarinpal" : "zarinpal";
+    const mode = provider === "zarinpal" ? paymentMode() : "live";
+    if (provider !== "zarinpal") {
+      const label = provider === "digipay" ? "دیجی‌پی" : "ترب‌پی";
+      const status = await (provider === "digipay" ? digipayStatus() : torobpayStatus());
+      if (status === "disabled") return { error: `درگاه ${label} فعال نیست.` };
+      if (status === "requires_https") return { error: `پرداخت ${label} به نشانی HTTPS فروشگاه نیاز دارد.` };
     }
     if (provider === "zarinpal" && shown.data.total > 0) await validateGateway(mode);
     const result = await createOrder({ customerId: (await currentCustomer())?.id, lines: input.lines, customer: customer.data,
@@ -334,7 +353,7 @@ export async function customerPayment(id: string, token: string | null, _previou
   }
   const action = form.get("action");
   if (action === "cancel") {
-    if (!await cancelOrder(id, "customer")) return "سفارش پرداخت شده و قابل لغو نیست.";
+    if (!await cancelOrder(id, "customer")) return "لغو سفارش در وضعیت فعلی امکان‌پذیر نیست.";
     revalidatePath("/account");
     revalidatePath(`/orders/${id}`);
     revalidatePath("/admin/orders");
@@ -342,7 +361,7 @@ export async function customerPayment(id: string, token: string | null, _previou
     return "سفارش لغو شد.";
   }
   if (action !== "check" && action !== "pay") return "عملیات معتبر نیست.";
-  if (action === "pay" && item.payment_provider === "digipay" && item.status === "failed") redirect("/checkout");
+  if (action === "pay" && item.payment_provider !== "zarinpal" && item.status === "failed") redirect("/checkout");
   let result;
   try {
     result = action === "pay" ? await resumePayment(item) : await verify(item);
@@ -351,6 +370,7 @@ export async function customerPayment(id: string, token: string | null, _previou
   }
   revalidatePath("/account");
   revalidatePath(`/orders/${id}`);
-  if (action === "pay" && result.authority && ["pending", "review"].includes(result.status)) redirect(gatewayLink(result));
+  if (action === "pay" && result.authority && (result.status === "pending"
+    || (result.status === "review" && result.payment_provider !== "torobpay"))) redirect(gatewayLink(result));
   return `وضعیت پرداخت: ${customerPaymentLabels[result.status]}. ${result.message || ""}`;
 }

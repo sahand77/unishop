@@ -28,7 +28,8 @@ export default async function OrderDetail({ params, searchParams }: {
       <section className="panel flow"><h2>اطلاعات گیرنده</h2><p>{customer.name} · <bdi>{customer.mobile}</bdi></p>
         <p>{customer.province}، {customer.city}، {customer.address}</p><p>کد پستی <bdi>{customer.postalCode}</bdi></p></section>
       <section className="panel flow"><h2>پرداخت</h2><p>{item.message || paymentLabels[item.status]}</p>
-        <p>درگاه {item.payment_provider === "digipay" ? "دیجی‌پی" : item.mode === "live" ? "زرین‌پال واقعی" : item.mode === "sandbox" ? "زرین‌پال آزمایشی" : "شبیه‌ساز محلی"}</p>
+        <p>درگاه {item.payment_provider === "torobpay" ? "ترب‌پی" : item.payment_provider === "digipay" ? "دیجی‌پی"
+          : item.mode === "live" ? "زرین‌پال واقعی" : item.mode === "sandbox" ? "زرین‌پال آزمایشی" : "شبیه‌ساز محلی"}</p>
         {item.reference && <p>شمارهٔ پیگیری <bdi>{item.reference}</bdi></p>}
         {(item.status === "review" || item.status === "pending") && <form action={retryPayment.bind(null,item.id)}>
           <PendingSubmitButton className="button" pendingLabel="در حال بررسی پرداخت…">بررسی دوبارهٔ پرداخت</PendingSubmitButton></form>}
