@@ -195,5 +195,14 @@ export async function migrate() {
         CHECK (payment_provider IN ('zarinpal','digipay','torobpay'));
       INSERT INTO schema_migrations VALUES (20);
     `);
+    if (!versions.has(21)) await client.query(`
+      ALTER TABLE products
+        ADD COLUMN basalam_url TEXT NOT NULL DEFAULT '',
+        ADD COLUMN alternative_purchase_url TEXT,
+        ADD COLUMN alternative_purchase_type TEXT,
+        ADD CHECK ((alternative_purchase_url IS NULL) = (alternative_purchase_type IS NULL)
+          AND alternative_purchase_type IN ('installment', 'cheaper'));
+      INSERT INTO schema_migrations VALUES (21);
+    `);
   });
 }

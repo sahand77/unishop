@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { basalamId } from "./basalam";
 import { localizeBasalamImages } from "./basalam-images";
 import { digits } from "./contact";
 import { db, transaction } from "./db";
@@ -28,10 +29,16 @@ const offerSchema = z.object({
   stock: integer, weight: integer, sku: z.string().trim().min(1).max(80),
   image: z.union([image,z.string().max(500).regex(videoUrl)]), active: z.boolean(),
 }).refine((offer) => !offer.active || offer.price > 0);
+const purchaseUrl = z.string().trim().max(2048).refine((value) => {
+  const url = /^https?:\/\//i.test(value) ? URL.parse(value) : null;
+  return !!url && !url.username && !url.password;
+});
 const productSchema = z.object({
   id: id.optional(), title: z.string().trim().min(1).max(150), description: z.string().trim().max(10000),
   categoryId: z.union([id, z.literal("")]), kind: z.enum(["simple", "variable"]),
   status: z.enum(["draft", "published"]), image, imageAlt, gallery: gallery.optional(),
+  basalamUrl: z.string().trim().pipe(z.union([z.literal(""), purchaseUrl.refine(value => !!basalamId(value))])).optional(),
+  alternativePurchase: z.object({ url: purchaseUrl, type: z.enum(["installment", "cheaper"]) }).nullish(),
   attributes: z.array(attributeSchema).max(8), offers: z.array(offerSchema).max(300),
 });
 
@@ -39,7 +46,10 @@ type OfferRow = Omit<Offer, "options" | "active"> & { options: string; active: n
 type ProductRow = Omit<Product, "attributes" | "offers"> & { attributes: string; offers: OfferRow[] };
 const productAvailable = "coalesce(v.available,false)";
 const productSelect = `SELECT p.id, p.title, p.description, coalesce(p.category_id,'') AS "categoryId",
-  p.kind, p.status, p.image, p.image_alt AS "imageAlt", p.gallery, p.attributes, coalesce(v.offers,'[]'::json) AS offers
+  p.kind, p.status, p.image, p.image_alt AS "imageAlt", p.gallery, p.attributes, p.basalam_url AS "basalamUrl",
+  CASE WHEN p.alternative_purchase_url IS NOT NULL THEN
+    json_build_object('url',p.alternative_purchase_url,'type',p.alternative_purchase_type) END AS "alternativePurchase",
+  coalesce(v.offers,'[]'::json) AS offers
   FROM products p
   LEFT JOIN LATERAL (
     SELECT json_agg(o ORDER BY o.sequence) AS offers, bool_or(o.active<>0 AND o.stock>0) AS available FROM (
@@ -191,7 +201,12 @@ function unique(values: string[]) {
 
 export async function saveProduct(input: unknown, createOnly = false) {
   const parsed = productSchema.safeParse(input);
-  if (!parsed.success) throw new Error("عنوان، قیمت، وزن، موجودی و کد کالا را بررسی کنید.");
+  if (!parsed.success) {
+    const fields = z.flattenError(parsed.error).fieldErrors;
+    if (fields.basalamUrl) throw new Error("لینک صفحهٔ کالا در باسلام را وارد کنید.");
+    if (fields.alternativePurchase) throw new Error("لینک معتبر و نوع خرید جایگزین را وارد کنید.");
+    throw new Error("عنوان، قیمت، وزن، موجودی و کد کالا را بررسی کنید.");
+  }
   const item = parsed.data;
   const productId = item.id ?? randomUUID();
   const attributes = item.kind === "variable" ? item.attributes : [];
@@ -252,14 +267,20 @@ export async function saveProduct(input: unknown, createOnly = false) {
     }
     const gallery = item.gallery || previousGallery ? media.gallery : previous?.gallery ?? [];
     const cover = media.image || gallery.find((entry) => entry.kind === "image")?.url || "";
-    await client.query(`INSERT INTO products (id,title,description,category_id,kind,status,image,attributes,updated,gallery,image_alt)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11,''))
+    await client.query(`INSERT INTO products (id,title,description,category_id,kind,status,image,attributes,updated,gallery,image_alt,
+      basalam_url,alternative_purchase_url,alternative_purchase_type)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11,''),coalesce($12,''),$13,$14)
       ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,
       category_id=excluded.category_id,kind=excluded.kind,status=excluded.status,image=excluded.image,
       attributes=excluded.attributes,updated=excluded.updated,gallery=excluded.gallery,
-      image_alt=CASE WHEN $11 IS NULL AND products.image=excluded.image THEN products.image_alt ELSE excluded.image_alt END`,
+      image_alt=CASE WHEN $11 IS NULL AND products.image=excluded.image THEN products.image_alt ELSE excluded.image_alt END,
+      basalam_url=coalesce($12,products.basalam_url),
+      alternative_purchase_url=CASE WHEN $15 THEN excluded.alternative_purchase_url ELSE products.alternative_purchase_url END,
+      alternative_purchase_type=CASE WHEN $15 THEN excluded.alternative_purchase_type ELSE products.alternative_purchase_type END`,
     [productId,item.title,item.description,item.categoryId || null,
-      item.kind,item.status,cover,JSON.stringify(attributes),Date.now(),JSON.stringify(gallery),item.image ? item.imageAlt ?? null : ""]);
+      item.kind,item.status,cover,JSON.stringify(attributes),Date.now(),JSON.stringify(gallery),item.image ? item.imageAlt ?? null : "",
+      item.basalamUrl ?? null,item.alternativePurchase?.url ?? null,item.alternativePurchase?.type ?? null,
+      item.alternativePurchase !== undefined]);
     await client.query("UPDATE offers SET archived=1 WHERE product_id=$1",[productId]);
     for (const [index,offer] of offers.entries()) {
       await client.query(`INSERT INTO offers (id,product_id,options,combination,price,sale_price,stock,weight,sku,image,active)

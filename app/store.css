@@ -114,6 +114,17 @@
 .pdp-cart-feedback svg { flex: none; }
 .pdp-cart-feedback-actions { margin-inline-start: auto; }
 .pdp-cart-feedback .icon-link { width: 32px; min-height: 32px; background: white; }
+.pdp-purchase-links {
+  display: grid; gap: 8px; padding: 12px; border: 1px solid var(--accent);
+  border-inline-start: 3px solid var(--primary); border-radius: 12px; background: var(--mint);
+}
+.pdp-purchase-links h2 { font-size: .9rem; color: var(--dark); }
+.pdp-purchase-links a {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 9px;
+  min-height: 46px; padding: 8px 11px; border: 1px solid var(--accent); border-radius: 8px;
+  background: white; color: var(--primary); font-weight: 700;
+}
+.pdp-purchase-links a:hover,.pdp-purchase-links a:focus-visible { border-color: var(--primary); }
 .pdp-shipping,.pdp-seller {
   display: flex; align-items: flex-start; gap: 12px; padding: 14px; background: white; border: 1px solid var(--line); border-radius: 12px;
 }

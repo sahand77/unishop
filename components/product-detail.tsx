@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Minus, PackageCheck, Play, Plus, Share2, ShoppingBag, Store, Truck, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Minus, PackageCheck, Play, Plus, Share2, ShoppingBag, Store, Tag, Truck, X } from "lucide-react";
 import { effectivePrice, startingPrice } from "@/lib/product-pricing";
 import { fa, selectionKey, type Product } from "@/lib/shared";
 import { isOptimizableProductImage, offerMedia, productImageAlt, type ProductMedia } from "@/lib/product-media";
@@ -81,6 +81,8 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
   const status = current
     ? stock === 0 ? "ناموجود" : stock <= 3 ? `فقط ${fa(stock)} عدد مانده` : "موجود در فروشگاه"
     : complete ? "این ترکیب موجود نیست" : "ویژگی‌های کالا را انتخاب کنید";
+  const { basalamUrl, alternativePurchase } = product;
+  const AlternativeIcon = alternativePurchase?.type === "installment" ? CreditCard : Tag;
 
   return <div className="product-detail">
     <section className="pdp-gallery" aria-label="عکس و ویدئوی کالا">
@@ -173,6 +175,19 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
           </div>}
         </div>
       </div>
+      {(basalamUrl || alternativePurchase) && <section className="pdp-purchase-links" aria-labelledby="product-purchase-links">
+        <h2 id="product-purchase-links">روش‌های دیگر خرید</h2>
+        {basalamUrl && <a href={basalamUrl} target="_blank" rel="noopener noreferrer">
+          <Store size={20} aria-hidden="true"/>
+          <span>خرید از باسلام</span>
+          <ArrowLeft size={17} aria-hidden="true"/>
+        </a>}
+        {alternativePurchase && <a href={alternativePurchase.url} target="_blank" rel="noopener noreferrer">
+          <AlternativeIcon size={20} aria-hidden="true"/>
+          <span>{alternativePurchase.type === "installment" ? "خرید قسطی" : "خرید نقدی با قیمت کمتر"}</span>
+          <ArrowLeft size={17} aria-hidden="true"/>
+        </a>}
+      </section>}
       <div className="pdp-shipping">
         <Truck size={21}/>
         <div><strong>ارسال سفارش</strong><p>هزینهٔ ارسال پس از انتخاب استان و شهر در مرحلهٔ ثبت سفارش محاسبه می‌شود.</p></div>

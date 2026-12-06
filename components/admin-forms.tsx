@@ -9,7 +9,7 @@ import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
 import { discountPercent, effectivePrice } from "@/lib/product-pricing";
 import type { CredentialSource, Integration } from "@/lib/integration-settings";
-import { fa, money, selectionKey, type Attribute, type Category, type Offer, type Product } from "@/lib/shared";
+import { fa, money, purchaseTypes, selectionKey, type Attribute, type Category, type Offer, type Product, type PurchaseType } from "@/lib/shared";
 import type { ProductMedia } from "@/lib/product-media";
 import type { StoreFooterSettings } from "@/lib/store-settings";
 import { MediaEditor, MediaPreviewDialog, uploadMedia, type ShowMediaPreview } from "./media-editor";
@@ -307,6 +307,9 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
   const [savedOffers,setSavedOffers] = useState(() => new Map(initial?.offers.map(item => [item.id,item])));
   const [title,setTitle] = useState(initial?.title || "");
   const [description,setDescription] = useState(initial?.description || "");
+  const [basalamUrl,setBasalamUrl] = useState(initial?.basalamUrl || "");
+  const [alternativeUrl,setAlternativeUrl] = useState(initial?.alternativePurchase?.url || "");
+  const [purchaseType,setPurchaseType] = useState<PurchaseType | "">(initial?.alternativePurchase?.type || "");
   const [category,setCategory] = useState(initial?.categoryId || "");
   const [image,setImage] = useState(initial?.image || "");
   const [imageAlt,setImageAlt] = useState(initial?.imageAlt || "");
@@ -337,9 +340,11 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
     setImportMessage("");
     changeBusy(true);
     try {
-      const result = await previewBasalam(link.trim());
+      const sourceUrl = link.trim();
+      const result = await previewBasalam(sourceUrl);
       if (!result.draft) { setImportMessage(result.error); return; }
       const draft = result.draft;
+      setBasalamUrl(sourceUrl);
       setTitle(draft.title); setDescription(draft.description);
       setImage(draft.image); setImageAlt(""); setGallery(draft.gallery);
       setCategory(categories.find(item => item.name === draft.category)?.id ?? "");
@@ -399,7 +404,8 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
     setFeedback({});
     start(async () => {
       try {
-        const result = await putProduct({ id,title,description,categoryId:category,image,imageAlt,gallery,kind,status,
+        const result = await putProduct({ id,title,description,categoryId:category,image,imageAlt,gallery,kind,status,basalamUrl,
+          alternativePurchase:alternativeUrl.trim() ? { url:alternativeUrl,type:purchaseType } : null,
           attributes:kind === "simple" ? [] : attributes, offers:offers.map(item => {
             const saved = savedOffers.get(item.id);
             return { ...item, expectedStock:saved?.stock, expectedPrice:saved && { price:saved.price, salePrice:saved.salePrice } };
@@ -442,6 +448,23 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
       }} onBusy={changeBusy} onPreview={showPreview}/>
       {image && <label>متن جایگزین عکس کارت کالا<input value={imageAlt} maxLength={250}
         onChange={event => setImageAlt(event.target.value)}/></label>}
+    </fieldset>
+    <fieldset className="panel flow" disabled={pending || busy > 0}>
+      <h2>لینک‌های خرید</h2>
+      <label>لینک خرید از باسلام (اختیاری)
+        <input type="url" dir="ltr" maxLength={2048} value={basalamUrl} onChange={event => setBasalamUrl(event.target.value)}/>
+      </label>
+      <div className="form-grid">
+        <label>لینک خرید جایگزین (اختیاری)
+          <input type="url" dir="ltr" maxLength={2048} value={alternativeUrl} onChange={event => setAlternativeUrl(event.target.value)}/>
+        </label>
+        <label>نوع خرید جایگزین
+          <select value={purchaseType} disabled={!alternativeUrl.trim()} required onChange={event => setPurchaseType(event.target.value as PurchaseType | "")}>
+            <option value="">انتخاب نوع خرید</option>
+            {Object.entries(purchaseTypes).map(([type,label]) => <option key={type} value={type}>{label}</option>)}
+          </select>
+        </label>
+      </div>
     </fieldset>
     <fieldset className="panel" disabled={pending || busy > 0}>
       <MediaEditor items={gallery} onChange={next => {

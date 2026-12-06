@@ -47,6 +47,37 @@ const baseRule = { id:"",name:"ارسال معمولی",priority:100,fee:20000,p
   minQuantity:null,maxQuantity:null,minWeight:null,maxWeight:null,minSubtotal:null,maxSubtotal:null };
 const baseProduct = { title:"کالای آزمایشی",description:"",image:"",kind:"simple",status:"published",attributes:[] };
 
+test("لینک‌های خرید کالا ثبت، ویرایش و حذف می‌شوند", async () => {
+  const basalamUrl = "https://basalam.com/shop/product/123";
+  const installment = { url:"https://example.com/installments",type:"installment" };
+  const input = {
+    ...baseProduct, categoryId:"",
+    offers:[{ ...baseOffer,id:randomUUID(),sku:randomUUID() }],
+  };
+  const id = await saveProduct(input);
+  assert.equal((await product(id)).basalamUrl,"");
+  assert.equal((await product(id)).alternativePurchase,null);
+
+  const edit = { ...input,id,basalamUrl,alternativePurchase:installment };
+  await saveProduct(edit);
+  await saveProduct({ ...input,id });
+  const saved = await product(id,true);
+  assert.equal(saved.basalamUrl,basalamUrl);
+  assert.deepEqual(saved.alternativePurchase,installment);
+
+  await assert.rejects(() => saveProduct({ ...edit,basalamUrl:"https://example.com/shop/product/123" }),/لینک صفحهٔ کالا در باسلام/);
+  await assert.rejects(() => saveProduct({ ...edit,alternativePurchase:{ ...installment,url:"javascript:alert(1)" } }),/لینک معتبر/);
+  await assert.rejects(() => saveProduct({ ...edit,alternativePurchase:{ ...installment,type:"" } }),/نوع خرید جایگزین/);
+
+  const cheaper = { url:"https://example.com/sale",type:"cheaper" };
+  await saveProduct({ ...edit,alternativePurchase:cheaper });
+  assert.deepEqual((await product(id,true)).alternativePurchase,cheaper);
+  await saveProduct({ ...edit,basalamUrl:"",alternativePurchase:null });
+  const cleared = await product(id,true);
+  assert.equal(cleared.basalamUrl,"");
+  assert.equal(cleared.alternativePurchase,null);
+});
+
 test("عکس باسلام قبل از ذخیرهٔ کالا کپی می‌شود و در صورت خطا آدرس قبلی حفظ می‌شود", async t => {
   const source = "https://statics.basalam.com/test/photo.png";
   const video = "https://statics.basalam.com/test/video.mp4";

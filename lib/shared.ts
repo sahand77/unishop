@@ -32,10 +32,17 @@ export type Offer = {
 };
 import type { ProductMedia } from "./product-media";
 
+export const purchaseTypes = {
+  installment: "قسطی",
+  cheaper: "ارزان‌تر",
+};
+export type PurchaseType = keyof typeof purchaseTypes;
+
 export type Product = {
   id: string; title: string; description: string; categoryId: string;
   kind: "simple" | "variable"; status: "draft" | "published";
   image: string; imageAlt?: string; gallery: ProductMedia[]; attributes: Attribute[]; offers: Offer[];
+  basalamUrl: string; alternativePurchase: { url: string; type: PurchaseType } | null;
 };
 export type CartLine = { id: string; quantity: number };
 export type Quote = {
