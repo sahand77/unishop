@@ -80,12 +80,16 @@ export function ProductDetail({ product, category, storeName, initialOffer }: { 
   return <div className="product-detail">
     <section className="pdp-gallery" aria-label="عکس و ویدئوی کالا">
       {gallery.length > 0 && <div className="pdp-thumbnails" aria-label="انتخاب عکس یا ویدئو">
-        {gallery.map((item,index) => <button type="button" key={item.url} aria-label={`${item.kind === "video" ? "ویدئو" : "تصویر"} ${fa(index+1)}`}
-          aria-pressed={item.url === displayed?.url} onClick={() => setPhoto(item.url)}>
-          {item.kind === "video" ? <span className="pdp-video-thumbnail"><Play size={19}/></span>
-            : isOptimizableProductImage(item.url) ? <Image src={item.url} alt="" width={50} height={50}/>
-            : <img src={item.url} alt="" loading="lazy"/>}
-        </button>)}
+        {gallery.map((item,index) => {
+          const alt = item.kind === "image" ? productImageAlt(product,item.url) || "" : "";
+          const label = `${item.kind === "video" ? "ویدئو" : "تصویر"} ${fa(index+1)}`;
+          return <button type="button" key={item.url} aria-label={alt ? `${label}، ${alt}` : label}
+            aria-pressed={item.url === displayed?.url} onClick={() => setPhoto(item.url)}>
+            {item.kind === "video" ? <span className="pdp-video-thumbnail"><Play size={19}/></span>
+              : isOptimizableProductImage(item.url) ? <Image src={item.url} alt={alt} width={50} height={50}/>
+              : <img src={item.url} alt={alt} loading="lazy"/>}
+          </button>;
+        })}
       </div>}
       <div className="pdp-frame">
         {displayed?.kind === "video" ? <video key={displayed.url} className="detail-image" src={displayed.url}
