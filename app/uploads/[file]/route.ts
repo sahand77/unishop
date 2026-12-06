@@ -2,8 +2,8 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { mediaFormats } from "@/lib/product-media";
-import { dataDir } from "@/lib/uploads";
+import { mediaFormats, uploadedMediaExtension } from "@/lib/product-media";
+import { uploadsDir } from "@/lib/uploads";
 
 type Context = { params: Promise<{ file: string }> };
 
@@ -17,9 +17,9 @@ function byteRange(header: string, size: number) {
 
 export async function GET(request: Request, { params }: Context) {
   const { file } = await params;
-  const format = /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|webm)$/.exec(file)?.[1] as keyof typeof mediaFormats | undefined;
+  const format = uploadedMediaExtension(file);
   if (!format) return new Response(null,{ status: 404 });
-  const path = join(dataDir(),"uploads",file);
+  const path = join(uploadsDir(),file);
   const asset = await stat(path).catch(() => null);
   if (!asset?.isFile()) return new Response(null,{ status: 404 });
 

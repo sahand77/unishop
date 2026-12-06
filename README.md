@@ -35,6 +35,38 @@ docker compose exec -T app npm run seed
 
 دیتابیس و تصاویر بارگذاری‌شده در دو فضای ذخیره‌سازی نام‌دار `postgres` و `uploads` می‌مانند. برای اجرای دوباره پس از توقف، فرمان `docker compose up -d --wait` را بزنید. برای تغییرات کد، گزینهٔ `--build` را هم اضافه کنید.
 
+### دو فروشگاه با فایل‌های محصول مشترک
+
+برای دو فروشگاه روی یک میزبان Docker، از دو نام پروژهٔ Compose و دو فایل محیطی استفاده کنید. هر فایل محیطی باید رمز دیتابیس، `APP_PORT` و `APP_URL` مناسب همان فروشگاه را داشته باشد. فایل `compose.shared-media.yaml` فقط پوشهٔ فایل‌های محصول را بین دو پروژه مشترک می‌کند. دیتابیس و سایر فایل‌های `/app/data`، از جمله کلید رمزنگاری تنظیمات، برای هر پروژه جدا می‌مانند.
+
+قبل از اولین اجرا، volume مشترک را یک‌بار بسازید و دسترسی نوشتن را به کاربر برنامه بدهید.
+
+```powershell
+docker volume create unishop_media
+docker run --rm --mount type=volume,source=unishop_media,target=/media node:22-bookworm-slim chown node:node /media
+```
+
+اگر فروشگاه فعلی فایل آپلودی دارد، قبل از فعال‌کردن فایل Compose دوم، آپلودها را متوقف کنید و از volume فعلی بکاپ بگیرید. فرمان زیر برای پروژه‌ای با نام `unishop` محتویات پوشهٔ `uploads` را از volume فعلی به volume مشترک کپی می‌کند. نام فایل‌ها و URLهای فعلی حفظ می‌شوند. اگر هر دو فروشگاه از قبل فایل دارند، پیش از ادغام بررسی کنید که فایل‌های هم‌نام محتوای یکسان داشته باشند.
+
+```powershell
+docker run --rm --mount type=volume,source=unishop_uploads,target=/source,readonly --mount type=volume,source=unishop_media,target=/media node:22-bookworm-slim sh -c 'if [ -d /source/uploads ]; then find /source/uploads -maxdepth 1 -type f ! -name ".unishop-media.sqlite*" -exec cp -at /media -- {} +; fi; chown -R node:node /media'
+```
+
+نمونهٔ اجرای لوکال با پورت‌های متفاوت در `.env` و `.env.second` به این شکل است. برای فروشگاه فعلی همان نام پروژهٔ قبلی را به کار ببرید تا Compose به دیتابیس و فایل‌های خصوصی فعلی وصل شود. برای انتخاب نام دیگری برای volume رسانه، مقدار `UNISHOP_MEDIA_VOLUME` را در هر دو فایل محیطی یکسان تنظیم کنید.
+
+```powershell
+docker compose -p unishop --env-file .env -f compose.yaml -f compose.shared-media.yaml up -d --wait
+docker compose -p unishop-second --env-file .env.second -f compose.yaml -f compose.shared-media.yaml up -d --wait
+```
+
+در فرم محصول، از «انتخاب از رسانه‌های موجود» برای افزودن عکس یا ویدئویی که قبلاً آپلود شده استفاده کنید. هنگام انتقال دیتای محصولات هم می‌توانید همان آدرس `/uploads/<file>` را در گالری محصول فروشگاه دوم ثبت کنید. ترتیب گالری و ارتباط فایل با محصول در دیتابیس هر فروشگاه جداست. volume مشترک را هم در برنامهٔ بکاپ قرار دهید.
+
+ایندکس رسانه‌ها در همان volume و در فایل `.unishop-media.sqlite` قرار دارد. اولین بار از روی فایل‌های موجود ساخته می‌شود و آپلودهای بعدی آن را به‌روز می‌کنند. بعد از کپی یا حذف مستقیم فایل‌ها، ایندکس را یک بار از یکی از دو فروشگاه بازسازی کنید.
+
+```powershell
+docker compose -p unishop --env-file .env -f compose.yaml -f compose.shared-media.yaml exec -T app node --import tsx scripts/reindex-media.ts
+```
+
 ### انتقال داده‌های نسخهٔ SQLite
 
 نسخهٔ قبلی را متوقف کنید. در محیطی که Node.js نسخهٔ ۲۲ و فایل قدیمی را دارد، تغییرات ثبت‌شده را در فایل اصلی SQLite بنویسید. سپس فایل را به کانتینر انتقال دهید. عملیات انتقال باید پیش از ساخت مدیر یا افزودن کالاهای نمونه در PostgreSQL انجام شود.

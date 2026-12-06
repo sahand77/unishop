@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { link, mkdir, rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import { publishIndexedMedia } from "./media-index";
 import type { ProductMedia } from "./product-media";
 
 export const dataDir = () => process.env.UNISHOP_DATA_DIR
@@ -52,9 +53,7 @@ export async function storeUpload(body: ReadableStream<Uint8Array>, signal: Abor
     if (imageId && kind !== "image") throw unsupportedFormat;
 
     const name = `${imageId ?? id}.${format}`;
-    await link(temporary,join(directory,name)).catch((error: NodeJS.ErrnoException) => {
-      if (!imageId || error.code !== "EEXIST") throw error;
-    });
+    publishIndexedMedia(directory, temporary, name, kind, Boolean(imageId));
     return { url:`/uploads/${name}`,kind };
   } finally {
     await rm(temporary,{ force:true });

@@ -1,5 +1,20 @@
 import { currentAdmin } from "@/lib/auth";
-import { storeUpload, unsupportedFormat } from "@/lib/uploads";
+import { listIndexedMedia, parseMediaCursor } from "@/lib/media-index";
+import { storeUpload, unsupportedFormat, uploadsDir } from "@/lib/uploads";
+
+export async function GET(request: Request) {
+  if (!(await currentAdmin())) return Response.json({ error: "ابتدا وارد پنل شوید." }, { status: 401 });
+  const params = new URL(request.url).searchParams;
+  const rawCursor = params.get("cursor");
+  const cursor = rawCursor === null ? null : parseMediaCursor(rawCursor);
+  const imagesOnly = params.get("kind") === "image";
+  if (rawCursor !== null && !cursor) {
+    return Response.json({ error: "نشانی صفحهٔ رسانه‌ها معتبر نیست." }, { status: 400 });
+  }
+  return Response.json(listIndexedMedia(uploadsDir(), imagesOnly, cursor), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
 
 export async function POST(request: Request) {
   if (!(await currentAdmin())) return Response.json({ error: "ابتدا وارد پنل شوید." }, { status: 401 });

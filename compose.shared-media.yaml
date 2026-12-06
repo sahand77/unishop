@@ -1,0 +1,9 @@
+services:
+  app:
+    volumes:
+      - shared_media:/app/data/uploads
+
+volumes:
+  shared_media:
+    external: true
+    name: ${UNISHOP_MEDIA_VOLUME:-unishop_media}

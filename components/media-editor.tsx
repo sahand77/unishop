@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { GripVertical, ImagePlus, Trash2, Video, X } from "lucide-react";
 import type { ProductMedia } from "@/lib/product-media";
 import { fa } from "@/lib/shared";
+import { MediaLibrary } from "./media-library";
 import { PendingButton } from "./pending-button";
 
 export async function uploadMedia(file: File): Promise<ProductMedia> {
@@ -56,6 +57,7 @@ export function MediaEditor({ items,onChange,onBusy,onPreview }: {
   const input = useRef<HTMLInputElement>(null);
   const [progress,setProgress] = useState("");
   const [errors,setErrors] = useState<string[]>([]);
+  const [libraryOpen,setLibraryOpen] = useState(false);
   const [draggedUrl,setDraggedUrl] = useState("");
   const [dropIndex,setDropIndex] = useState<number | null>(null);
   const draggedIndex = items.findIndex(item => item.url === draggedUrl);
@@ -169,9 +171,15 @@ export function MediaEditor({ items,onChange,onBusy,onPreview }: {
     </ol>}
     <input ref={input} type="file" multiple hidden accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.mp4,.webm"
       onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ""; void addFiles(files); }}/>
-    <PendingButton type="button" className="button" busy={!!progress} pendingLabel="در حال بارگذاری…" onClick={() => input.current?.click()}>
-      <ImagePlus size={18}/> افزودن عکس و ویدئو
-    </PendingButton>
+    <div className="media-library-pages">
+      <PendingButton type="button" className="button" busy={!!progress} pendingLabel="در حال بارگذاری…" onClick={() => input.current?.click()}>
+        <ImagePlus size={18}/> افزودن عکس و ویدئو
+      </PendingButton>
+      <button type="button" className="button" disabled={!!progress} aria-haspopup="dialog"
+        onClick={() => setLibraryOpen(true)}>انتخاب از رسانه‌های موجود</button>
+    </div>
+    {libraryOpen && <MediaLibrary selected={items} onClose={() => setLibraryOpen(false)}
+      onSelect={media => onChange([...items,media])}/>}
     {progress && <p role="status">{progress}</p>}
     {errors.length > 0 && <ul className="notice error" role="alert">{errors.map((error,index) => <li key={index}>{error}</li>)}</ul>}
   </section>;

@@ -13,6 +13,7 @@ import { fa, money, selectionKey, type Attribute, type Category, type Offer, typ
 import type { ProductMedia } from "@/lib/product-media";
 import type { StoreFooterSettings } from "@/lib/store-settings";
 import { MediaEditor, MediaPreviewDialog, uploadMedia, type ShowMediaPreview } from "./media-editor";
+import { MediaLibrary } from "./media-library";
 import { PendingButton, PendingSubmitButton } from "./pending-button";
 import { SettingsForm } from "./settings-navigation";
 import { ProductImage } from "./product-image";
@@ -192,13 +193,14 @@ export function CategoryForm({ category, parents, defaultParent = "" }: {
   </form>;
 }
 
-function ImageField({ image,onChange,onBusy,label,onPreview }: {
+function ImageField({ image,onChange,onBusy,label,onPreview,allowExisting = false }: {
   image: string; onChange: (url: string) => void; onBusy: (busy: boolean) => void; label: string;
-  onPreview?: ShowMediaPreview;
+  onPreview?: ShowMediaPreview; allowExisting?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  const [libraryOpen,setLibraryOpen] = useState(false);
   async function upload(file?: File) {
     if (!file) return;
     setError(""); setBusy(true); onBusy(true);
@@ -222,10 +224,14 @@ function ImageField({ image,onChange,onBusy,label,onPreview }: {
       <PendingButton type="button" className="button" busy={busy} pendingLabel="در حال بارگذاری…" onClick={() => input.current?.click()}>
         <ImagePlus size={17}/> بارگذاری تصویر
       </PendingButton>
+      {allowExisting && <button type="button" className="button" disabled={busy} aria-haspopup="dialog"
+        onClick={() => setLibraryOpen(true)}>انتخاب عکس کارت از رسانه‌های موجود</button>}
       {image && <button type="button" className="icon-link danger" aria-label="حذف تصویر" disabled={busy} onClick={() => onChange("")}><Trash2 size={18}/></button>}
     </div>
     <input type="file" ref={input} accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void upload(event.target.files?.[0])}/>
     {error && <p className="notice error" role="alert">{error}</p>}
+    {libraryOpen && <MediaLibrary imagesOnly selected={image ? [{kind:"image",url:image}] : []}
+      onClose={() => setLibraryOpen(false)} onSelect={media => { setError(""); onChange(media.url); }}/>}
   </div>;
 }
 
@@ -426,7 +432,7 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
         <label>نوع کالا<select value={kind} onChange={(event) => setKind(event.target.value as Product["kind"])}>
           <option value="simple">کالای ساده</option><option value="variable">کالای متغیر</option></select></label>
       </div>
-      <ImageField label="عکس کارت کالا" image={image} onChange={url => {
+      <ImageField label="عکس کارت کالا" image={image} allowExisting onChange={url => {
         if (url !== image) setImageAlt("");
         setImage(url);
       }} onBusy={changeBusy} onPreview={showPreview}/>

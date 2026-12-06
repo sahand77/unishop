@@ -15,6 +15,10 @@ export const mediaFormats = {
   mp4: "video/mp4", webm: "video/webm",
 };
 
+export function uploadedMediaExtension(file: string) {
+  return /^[a-f0-9-]{36}\.(jpg|png|webp|mp4|webm)$/.exec(file)?.[1] as keyof typeof mediaFormats | undefined;
+}
+
 export function isOptimizableProductImage(src: string) {
   return /^\/(uploads|demo)\/[a-z0-9-]+\.(jpe?g|png|webp)$/.test(src);
 }
