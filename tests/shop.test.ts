@@ -15,6 +15,7 @@ import { saveCredential } from "../lib/integration-settings";
 import { digipayStatus, receiveDigipay } from "../lib/digipay";
 import { migrate } from "../lib/migrations";
 import { productStructuredData } from "../lib/product-structured-data";
+import { categorySpecifications, missingSpecifications, productSearchMetadata } from "../lib/product-seo";
 import { initiate, recheck, resumePayment, verify } from "../lib/payment";
 import { torobpayStatus } from "../lib/torobpay";
 import { rules, saveRule } from "../lib/shipping";
@@ -46,6 +47,30 @@ const baseOffer = { price:100000,weight:150,stock:1,sku:"",image:"",active:true,
 const baseRule = { id:"",name:"ارسال معمولی",priority:100,fee:20000,provinces:[],categories:[],
   minQuantity:null,maxQuantity:null,minWeight:null,maxWeight:null,minSubtotal:null,maxSubtotal:null };
 const baseProduct = { title:"کالای آزمایشی",description:"",image:"",kind:"simple",status:"published",attributes:[] };
+
+test("تنظیمات سئوی کالا و دسته ذخیره می‌شوند و با فراخوانی قدیمی پاک نمی‌شوند", async () => {
+  const category = `ماگ ${randomUUID()}`;
+  await saveCategory("", category, "", "ظرفیت، جنس\nجنس");
+  const group = (await categories({ includeSeoSpecs:true })).find(item => item.name === category)!;
+  assert.deepEqual(categorySpecifications(group.seoSpecs), ["ظرفیت","جنس"]);
+  assert.deepEqual(missingSpecifications(categorySpecifications(group.seoSpecs),"ظرفیت ۳۵۰ میلی‌لیتر",[]), ["جنس"]);
+  await saveCategory(group.id, category, "");
+  assert.equal((await categories({ includeSeoSpecs:true })).find(item => item.id === group.id)?.seoSpecs, "ظرفیت\nجنس");
+
+  const input = {
+    ...baseProduct, title:"ماگ سفید", description:"   توضیح   ماگ   ", categoryId:group.id,
+    offers:[{ ...baseOffer,id:randomUUID(),sku:randomUUID() }],
+  };
+  const id = await saveProduct({ ...input, seoTitle:"ماگ سرامیکی سفید", seoDescription:"متن اختصاصی ماگ" });
+  await saveProduct({ ...input,id });
+  const saved = (await product(id,true))!;
+  assert.deepEqual(productSearchMetadata(saved.title,saved.description,"فروشگاه",saved.seoTitle,saved.seoDescription),
+    { title:"ماگ سرامیکی سفید",description:"متن اختصاصی ماگ" });
+  await saveProduct({ ...input,id,seoTitle:"",seoDescription:"" });
+  const cleared = (await product(id,true))!;
+  assert.deepEqual(productSearchMetadata(cleared.title,cleared.description,"فروشگاه",cleared.seoTitle,cleared.seoDescription),
+    { title:"ماگ سفید",description:"توضیح ماگ" });
+});
 
 test("لینک‌های خرید کالا ثبت، ویرایش و حذف می‌شوند", async () => {
   const basalamUrl = "https://basalam.com/shop/product/123";

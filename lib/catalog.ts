@@ -6,6 +6,7 @@ import { localizeBasalamImages } from "./basalam-images";
 import { digits } from "./contact";
 import { db, transaction } from "./db";
 import { basalamMediaUrl } from "./product-media";
+import { categorySpecifications, seoDescriptionLimit, seoTitleLimit } from "./product-seo";
 import { money, selectionKey, type Category, type Offer, type Product } from "./shared";
 
 const id = z.string().regex(/^[A-Za-z0-9-]{1,80}$/);
@@ -35,6 +36,8 @@ const purchaseUrl = z.string().trim().max(2048).refine((value) => {
 });
 const productSchema = z.object({
   id: id.optional(), title: z.string().trim().min(1).max(150), description: z.string().trim().max(10000),
+  seoTitle: z.string().trim().max(seoTitleLimit).optional(),
+  seoDescription: z.string().trim().max(seoDescriptionLimit).optional(),
   categoryId: z.union([id, z.literal("")]), kind: z.enum(["simple", "variable"]),
   status: z.enum(["draft", "published"]), image, imageAlt, gallery: gallery.optional(),
   basalamUrl: z.string().trim().pipe(z.union([z.literal(""), purchaseUrl.refine(value => !!basalamId(value))])).optional(),
@@ -46,6 +49,7 @@ type OfferRow = Omit<Offer, "options" | "active"> & { options: string; active: n
 type ProductRow = Omit<Product, "attributes" | "offers"> & { attributes: string; offers: OfferRow[] };
 const productAvailable = "coalesce(v.available,false)";
 const productSelect = `SELECT p.id, p.title, p.description, coalesce(p.category_id,'') AS "categoryId",
+  p.seo_title AS "seoTitle", p.seo_description AS "seoDescription",
   p.kind, p.status, p.image, p.image_alt AS "imageAlt", p.gallery, p.attributes, p.basalam_url AS "basalamUrl",
   CASE WHEN p.alternative_purchase_url IS NOT NULL THEN
     json_build_object('url',p.alternative_purchase_url,'type',p.alternative_purchase_type) END AS "alternativePurchase",
@@ -165,14 +169,20 @@ export async function product(id: string, publicOnly = false, client: PoolClient
   return row && hydrate(row);
 }
 
-export async function categories() {
-  const { rows } = await db().query<Category>('SELECT id,name,parent_id AS "parentId" FROM categories');
+export async function categories({ includeSeoSpecs = false } = {}) {
+  const { rows } = await db().query<Category>(`SELECT id,name,parent_id AS "parentId"
+    ${includeSeoSpecs ? ',seo_specs AS "seoSpecs"' : ""} FROM categories`);
   return rows.sort((a, b) => a.name.localeCompare(b.name,"fa"));
 }
 
-export async function saveCategory(categoryId: string, rawName: string, parentId?: string) {
+export async function saveCategory(categoryId: string, rawName: string, parentId?: string, rawSeoSpecs?: string) {
   const name = rawName.trim();
   if (!name || name.length > 80) throw new Error("نام دسته را وارد کنید.");
+  const specs = rawSeoSpecs === undefined ? undefined : categorySpecifications(rawSeoSpecs);
+  if (specs && (specs.length > 12 || specs.some(spec => spec.length > 60))) {
+    throw new Error("حداکثر ۱۲ مشخصه وارد کنید. هر مشخصه حداکثر ۶۰ نویسه باشد.");
+  }
+  const seoSpecs = specs?.join("\n") ?? null;
   await transaction(async client => {
     if (parentId) {
       const { rows } = await client.query<{ id: string }>(`WITH RECURSIVE ancestors(id,parent_id) AS (
@@ -187,10 +197,12 @@ export async function saveCategory(categoryId: string, rawName: string, parentId
     }
     if (categoryId) {
       const result = await client.query(`UPDATE categories SET name=$1,
-        parent_id=CASE WHEN $3::text IS NULL THEN parent_id ELSE NULLIF($3,'') END WHERE id=$2`,[name,categoryId,parentId ?? null]);
+        parent_id=CASE WHEN $3::text IS NULL THEN parent_id ELSE NULLIF($3,'') END,
+        seo_specs=coalesce($4,seo_specs) WHERE id=$2`,[name,categoryId,parentId ?? null,seoSpecs]);
       if (!result.rowCount) throw new Error("دسته پیدا نشد.");
     } else {
-      await client.query("INSERT INTO categories (id,name,parent_id) VALUES ($1,$2,$3)",[randomUUID(),name,parentId || null]);
+      await client.query("INSERT INTO categories (id,name,parent_id,seo_specs) VALUES ($1,$2,$3,coalesce($4,''))",
+        [randomUUID(),name,parentId || null,seoSpecs]);
     }
   });
 }
@@ -205,6 +217,7 @@ export async function saveProduct(input: unknown, createOnly = false) {
     const fields = z.flattenError(parsed.error).fieldErrors;
     if (fields.basalamUrl) throw new Error("لینک صفحهٔ کالا در باسلام را وارد کنید.");
     if (fields.alternativePurchase) throw new Error("لینک معتبر و نوع خرید جایگزین را وارد کنید.");
+    if (fields.seoTitle || fields.seoDescription) throw new Error("طول عنوان سئو و توضیح متا را بررسی کنید.");
     throw new Error("عنوان، قیمت، وزن، موجودی و کد کالا را بررسی کنید.");
   }
   const item = parsed.data;
@@ -268,19 +281,20 @@ export async function saveProduct(input: unknown, createOnly = false) {
     const gallery = item.gallery || previousGallery ? media.gallery : previous?.gallery ?? [];
     const cover = media.image || gallery.find((entry) => entry.kind === "image")?.url || "";
     await client.query(`INSERT INTO products (id,title,description,category_id,kind,status,image,attributes,updated,gallery,image_alt,
-      basalam_url,alternative_purchase_url,alternative_purchase_type)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11,''),coalesce($12,''),$13,$14)
+      basalam_url,alternative_purchase_url,alternative_purchase_type,seo_title,seo_description)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11,''),coalesce($12,''),$13,$14,coalesce($16,''),coalesce($17,''))
       ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,
       category_id=excluded.category_id,kind=excluded.kind,status=excluded.status,image=excluded.image,
       attributes=excluded.attributes,updated=excluded.updated,gallery=excluded.gallery,
       image_alt=CASE WHEN $11 IS NULL AND products.image=excluded.image THEN products.image_alt ELSE excluded.image_alt END,
       basalam_url=coalesce($12,products.basalam_url),
       alternative_purchase_url=CASE WHEN $15 THEN excluded.alternative_purchase_url ELSE products.alternative_purchase_url END,
-      alternative_purchase_type=CASE WHEN $15 THEN excluded.alternative_purchase_type ELSE products.alternative_purchase_type END`,
+      alternative_purchase_type=CASE WHEN $15 THEN excluded.alternative_purchase_type ELSE products.alternative_purchase_type END,
+      seo_title=coalesce($16,products.seo_title),seo_description=coalesce($17,products.seo_description)`,
     [productId,item.title,item.description,item.categoryId || null,
       item.kind,item.status,cover,JSON.stringify(attributes),Date.now(),JSON.stringify(gallery),item.image ? item.imageAlt ?? null : "",
       item.basalamUrl ?? null,item.alternativePurchase?.url ?? null,item.alternativePurchase?.type ?? null,
-      item.alternativePurchase !== undefined]);
+      item.alternativePurchase !== undefined,item.seoTitle ?? null,item.seoDescription ?? null]);
     await client.query("UPDATE offers SET archived=1 WHERE product_id=$1",[productId]);
     for (const [index,offer] of offers.entries()) {
       await client.query(`INSERT INTO offers (id,product_id,options,combination,price,sale_price,stock,weight,sku,image,active)

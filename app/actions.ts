@@ -174,7 +174,8 @@ export async function putTorobpaySettings(_previous: { text: string; error?: boo
 export async function putCategory(_previous: { text: string; error?: boolean }, form: FormData) {
   await requireAdmin();
   try {
-    await saveCategory(String(form.get("id") || ""),String(form.get("name") || ""),String(form.get("parentId") || ""));
+    await saveCategory(String(form.get("id") || ""),String(form.get("name") || ""),String(form.get("parentId") || ""),
+      typeof form.get("seoSpecs") === "string" ? String(form.get("seoSpecs")) : undefined);
   } catch (error) {
     return { text:message(error), error:true };
   }

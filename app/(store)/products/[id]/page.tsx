@@ -8,6 +8,7 @@ import { categories,product,relatedProducts } from "@/lib/catalog";
 import { categoryPath } from "@/lib/category-tree";
 import { productStructuredData } from "@/lib/product-structured-data";
 import { productUrl } from "@/lib/product-url";
+import { productSearchMetadata } from "@/lib/product-seo";
 import { storeName } from "@/lib/store-settings";
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ offer?: string | string[] }> };
@@ -19,13 +20,9 @@ const publishedProduct = cache(async (id: string) => {
 
 export async function generateMetadata({ params }: PageProps) {
   const item = await publishedProduct((await params).id);
-  const description = item.description.trim().replace(/\s+/g," ");
   return {
-    title: item.title,
+    ...productSearchMetadata(item.title,item.description,await storeName(),item.seoTitle,item.seoDescription),
     alternates: { canonical: publicUrl(productUrl(item.id)) },
-    description: description.length > 180
-      ? description.slice(0,180).replace(/\s+\S*$/,"") + "…"
-      : description || `مشخصات، قیمت و موجودی ${item.title} در ${await storeName()}.`,
   };
 }
 

@@ -29,7 +29,9 @@ const completion = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().trim().min(1) }) })).min(1),
 });
 
-export class AiConnectionError extends Error {}
+export class AiConnectionError extends Error {
+  constructor(message: string, readonly status?: number) { super(message); }
+}
 
 function aiProxyAgent(timeout: number) {
   const value = process.env.AI_SOCKS_PROXY_URL?.trim();
@@ -49,19 +51,19 @@ function aiProxyAgent(timeout: number) {
   }
 }
 
-export async function testAiConnection(endpoint: string, model: string, apiKey: string) {
+type ChatMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "user"; content: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> };
+
+export async function aiChatCompletion(endpoint: string, model: string, apiKey: string, messages: ChatMessage[], timeout = 30000) {
   const url = new URL(endpoint);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const invalidAddress = "آدرس سرویس هوش مصنوعی باید از طریق شبکهٔ عمومی قابل دسترسی باشد.";
   if (isIP(hostname) && !isPublicAddress(hostname)) throw new AiConnectionError(invalidAddress);
 
-  const timeout = 15000;
   const agent = aiProxyAgent(timeout);
   const signal = AbortSignal.timeout(timeout);
-  const payload = JSON.stringify({
-    model,
-    messages: [{ role: "user", content: "Reply with just the word OK." }],
-  });
+  const payload = JSON.stringify({ model, messages });
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const req = request(url, {
       agent,
@@ -93,7 +95,7 @@ export async function testAiConnection(endpoint: string, model: string, apiKey: 
     response.destroy();
     if (status === 401 || status === 403) throw new AiConnectionError("سرویس دسترسی را رد کرد. کلید API و دسترسی آن به مدل را بررسی کنید.");
     if (status === 429) throw new AiConnectionError("سرویس محدودیت تعداد ریکوئست یا اعتبار حساب را گزارش کرد.");
-    throw new AiConnectionError(`سرویس پاسخ HTTP ${status} داد. آدرس endpoint و شناسهٔ مدل را بررسی کنید.`);
+    throw new AiConnectionError(`سرویس پاسخ HTTP ${status} داد. آدرس endpoint و شناسهٔ مدل را بررسی کنید.`, status);
   }
 
   const chunks: Buffer[] = [];
@@ -107,5 +109,11 @@ export async function testAiConnection(endpoint: string, model: string, apiKey: 
   let data: unknown;
   try { data = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
   catch { throw new AiConnectionError(invalidResponse); }
-  if (!completion.safeParse(data).success) throw new AiConnectionError(invalidResponse);
+  const parsed = completion.safeParse(data);
+  if (!parsed.success) throw new AiConnectionError(invalidResponse);
+  return parsed.data.choices[0].message.content;
+}
+
+export async function testAiConnection(endpoint: string, model: string, apiKey: string) {
+  await aiChatCompletion(endpoint, model, apiKey, [{ role: "user", content: "Reply with just the word OK." }], 15000);
 }

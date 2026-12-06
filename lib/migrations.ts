@@ -204,5 +204,12 @@ export async function migrate() {
           AND alternative_purchase_type IN ('installment', 'cheaper'));
       INSERT INTO schema_migrations VALUES (21);
     `);
+    if (!versions.has(22)) await client.query(`
+      ALTER TABLE products
+        ADD COLUMN seo_title TEXT NOT NULL DEFAULT '',
+        ADD COLUMN seo_description TEXT NOT NULL DEFAULT '';
+      ALTER TABLE categories ADD COLUMN seo_specs TEXT NOT NULL DEFAULT '';
+      INSERT INTO schema_migrations VALUES (22);
+    `);
   });
 }

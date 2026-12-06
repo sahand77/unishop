@@ -25,7 +25,7 @@ export const fulfillmentLabels = {
 };
 export type FulfillmentStatus = keyof typeof fulfillmentLabels;
 export type Attribute = { id: string; name: string; values: { id: string; name: string }[] };
-export type Category = { id: string; name: string; parentId: string | null };
+export type Category = { id: string; name: string; parentId: string | null; seoSpecs?: string };
 export type Offer = {
   id: string; options: Record<string, string>; price: number; salePrice: number | null; stock: number;
   weight: number; sku: string; image: string; active: boolean;
@@ -40,6 +40,7 @@ export type PurchaseType = keyof typeof purchaseTypes;
 
 export type Product = {
   id: string; title: string; description: string; categoryId: string;
+  seoTitle?: string; seoDescription?: string;
   kind: "simple" | "variable"; status: "draft" | "published";
   image: string; imageAlt?: string; gallery: ProductMedia[]; attributes: Attribute[]; offers: Offer[];
   basalamUrl: string; alternativePurchase: { url: string; type: PurchaseType } | null;

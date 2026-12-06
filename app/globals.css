@@ -246,6 +246,16 @@ details.variant { padding:6px 10px; }
 .media-editor-list li[data-drop-edge=after]::after { bottom:-6px; }
 .media-editor-list .upload-preview { flex:none; }
 .media-editor-alt { flex:1; min-width:0; }
+.media-editor-alt > .button { justify-self:start; }
+.seo-suggestion { padding:.75rem; border:1px solid var(--line); border-radius:9px; }
+.seo-suggestion p { margin:0 0 .5rem; overflow-wrap:anywhere; }
+.seo-preview { border:1px solid var(--line); padding:.9rem; border-radius:9px; }
+.seo-preview p { margin:.3rem 0; overflow-wrap:anywhere; }
+.seo-preview small { display:block; width:fit-content; }
+@media (max-width: 580px) {
+  .media-editor-list li { flex-wrap:wrap; }
+  .media-editor-list .media-editor-alt { flex-basis:100%; order:1; }
+}
 .media-preview-trigger { display:flex; align-items:center; gap:10px; padding:0; border:0; background:none; color:var(--ink); text-align:start; border-radius:8px; }
 .media-preview-trigger:hover { color:var(--primary); }
 .admin-media-dialog { width:min(900px,calc(100% - 24px)); max-height:calc(100dvh - 24px); padding:14px; border:1px solid var(--line); border-radius:12px; color:var(--ink); background:white; }

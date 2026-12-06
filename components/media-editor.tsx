@@ -6,6 +6,7 @@ import type { ProductMedia } from "@/lib/product-media";
 import { fa } from "@/lib/shared";
 import { MediaLibrary } from "./media-library";
 import { PendingButton } from "./pending-button";
+import { ProductImageAltField } from "./product-seo-fields";
 
 export async function uploadMedia(file: File): Promise<ProductMedia> {
   const response = await fetch("/api/uploads",{
@@ -50,9 +51,9 @@ export function MediaPreviewDialog({ media, label, onSelect, onClose }: {
   </dialog>;
 }
 
-export function MediaEditor({ items,onChange,onBusy,onPreview }: {
+export function MediaEditor({ items,onChange,onBusy,onPreview,productTitle }: {
   items: ProductMedia[]; onChange: (items: ProductMedia[]) => void; onBusy: (busy: boolean) => void;
-  onPreview: ShowMediaPreview;
+  onPreview: ShowMediaPreview; productTitle: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress,setProgress] = useState("");
@@ -139,9 +140,9 @@ export function MediaEditor({ items,onChange,onBusy,onPreview }: {
             : <span className="upload-preview image-empty"><Video size={22}/></span>}
           <span>{label}</span>
         </button>
-        {item.kind === "image" && <input className="media-editor-alt" aria-label={`متن جایگزین ${label}`}
-          placeholder="متن جایگزین عکس" maxLength={250} value={item.alt ?? ""}
-          onChange={event => onChange(items.map(entry => entry === item ? { ...item,alt:event.target.value } : entry))}/>}
+        {item.kind === "image" && <ProductImageAltField id={`product-gallery-alt-${index}`} label={`متن جایگزین ${label}`}
+          url={item.url} title={productTitle} alt={item.alt ?? ""}
+          onChange={alt => onChange(items.map(entry => entry === item ? { ...item,alt } : entry))}/>}
         <div className="media-editor-actions">
           <button className="icon-link danger" type="button" aria-label={`حذف فایل ${fa(index+1)}`}
             onClick={() => onChange(items.filter((entry) => entry.url !== item.url))}><Trash2 size={17}/></button>

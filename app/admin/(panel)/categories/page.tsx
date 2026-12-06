@@ -20,7 +20,7 @@ export default async function Categories({ searchParams }: {
   searchParams: Promise<{ edit?: string | string[]; parent?: string | string[] }>;
 }) {
   await requireAdmin();
-  const [groups, params] = await Promise.all([categories(), searchParams]);
+  const [groups, params] = await Promise.all([categories({ includeSeoSpecs:true }), searchParams]);
   const selected = groups.find(group => group.id === params.edit);
   const defaultParent = groups.find(group => group.id === params.parent)?.id;
   return <div className="flow"><h1>دسته‌بندی‌ها</h1><div className="split admin-split">

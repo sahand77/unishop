@@ -4,10 +4,12 @@ import { useActionState, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Save, Sparkles, Trash2 } from "lucide-react";
 import { previewBasalam, putCategory, putDigipaySettings, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreIdentity, putTorobpaySettings, signIn } from "@/app/actions";
-import { categoryOptions } from "@/lib/category-tree";
+import { checkProductSearchTitle, suggestProductText } from "@/app/product-seo-actions";
+import { categoryOptions, categoryPath } from "@/lib/category-tree";
 import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
 import { discountPercent, effectivePrice } from "@/lib/product-pricing";
+import { categorySpecifications, missingSpecifications, productSearchMetadata, seoDescriptionLimit, seoTitleLimit } from "@/lib/product-seo";
 import type { CredentialSource, Integration } from "@/lib/integration-settings";
 import { fa, money, purchaseTypes, selectionKey, type Attribute, type Category, type Offer, type Product, type PurchaseType } from "@/lib/shared";
 import type { ProductMedia } from "@/lib/product-media";
@@ -17,6 +19,7 @@ import { MediaLibrary } from "./media-library";
 import { PendingButton, PendingSubmitButton } from "./pending-button";
 import { SettingsForm } from "./settings-navigation";
 import { ProductImage } from "./product-image";
+import { ProductImageAltField, SeoSuggestion } from "./product-seo-fields";
 
 export function LoginForm() {
   const [error,action] = useActionState(signIn,"");
@@ -178,9 +181,10 @@ export function CategoryForm({ category, parents, defaultParent = "" }: {
 }) {
   const [name,setName] = useState(category?.name ?? "");
   const [parent,setParent] = useState(category ? category.parentId ?? "" : defaultParent);
+  const [seoSpecs,setSeoSpecs] = useState(category?.seoSpecs ?? "");
   const [feedback,action,pending] = useActionState(async (previous: { text: string; error?: boolean }, form: FormData) => {
     const result = await putCategory(previous,form);
-    if (!category && !result.error) setName("");
+    if (!category && !result.error) { setName(""); setSeoSpecs(""); }
     return result;
   }, { text:"" });
   return <form action={action} className="flow">
@@ -190,6 +194,11 @@ export function CategoryForm({ category, parents, defaultParent = "" }: {
       <option value="">بدون والد (دستهٔ اصلی)</option>
       {parents.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
     </select></label>
+    <label>مشخصات پیشنهادی برای ثبت کالا
+      <textarea name="seoSpecs" rows={3} maxLength={732} value={seoSpecs} disabled={pending}
+        onChange={event => setSeoSpecs(event.target.value)} placeholder={"جنس\nابعاد"}/>
+    </label>
+    <p className="muted">هر مشخصه را در یک خط بنویسید. هنگام بررسی سئو، تکمیل این موارد برای کالاهای این دسته و زیردسته‌ها پیشنهاد می‌شود.</p>
     <PendingSubmitButton className={`button ${category ? "" : "primary"}`} pendingLabel="در حال ذخیره…">
       {category ? "ذخیرهٔ تغییرات" : "افزودن دسته"}
     </PendingSubmitButton>
@@ -301,12 +310,16 @@ function OfferFields({ item,update,media,defaultMedia,onPreview }: {
   </div>;
 }
 
-export function ProductForm({ initial,categories }: { initial?: Product; categories: Category[] }) {
+export function ProductForm({ initial,categories,storeName,storeUrl }: {
+  initial?: Product; categories: Category[]; storeName: string; storeUrl: string;
+}) {
   const router = useRouter();
   const [id,setId] = useState(initial?.id);
   const [savedOffers,setSavedOffers] = useState(() => new Map(initial?.offers.map(item => [item.id,item])));
   const [title,setTitle] = useState(initial?.title || "");
   const [description,setDescription] = useState(initial?.description || "");
+  const [seoTitle,setSeoTitle] = useState(initial?.seoTitle || "");
+  const [seoDescription,setSeoDescription] = useState(initial?.seoDescription || "");
   const [basalamUrl,setBasalamUrl] = useState(initial?.basalamUrl || "");
   const [alternativeUrl,setAlternativeUrl] = useState(initial?.alternativePurchase?.url || "");
   const [purchaseType,setPurchaseType] = useState<PurchaseType | "">(initial?.alternativePurchase?.type || "");
@@ -329,13 +342,76 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
   const [importing,setImporting] = useState(false);
   const [importMessage,setImportMessage] = useState("");
   const [preview,setPreview] = useState<{ media: ProductMedia; label: string; onSelect?: () => void } | null>(null);
+  const [textPending,setTextPending] = useState(false);
+  const [textResult,setTextResult] = useState<Awaited<ReturnType<typeof suggestProductText>>>();
+  const [seoReview,setSeoReview] = useState(false);
+  const [reviewPending,setReviewPending] = useState(false);
+  const [titleReview,setTitleReview] = useState<{ title: string; duplicate?: boolean; error?: string }>();
   const showPreview: ShowMediaPreview = (media,label,onSelect) => setPreview({ media,label,onSelect });
   const cover: ProductMedia | undefined = image ? {kind:"image",url:image} : undefined;
   const variantMedia = cover && !gallery.some(entry => entry.url === cover.url) ? [cover,...gallery] : gallery;
   const defaultMedia = gallery[0]?.kind === "video" ? gallery[0] : cover ?? gallery[0];
+  const categoryTrail = categoryPath(categories,category);
+  const search = productSearchMetadata(title.trim(),description,storeName,seoTitle,seoDescription);
+  const galleryImages = gallery.filter(entry => entry.kind === "image");
+  const coverAlt = imageAlt || galleryImages.find(entry => entry.url === image)?.alt || "";
+  const suggestions = textResult?.suggestions;
+  const issues: { target: string; text: string }[] = [];
+  if (seoReview) {
+    if (!title.trim()) issues.push({ target:"product-title", text:"نام کالا را وارد کنید." });
+    if (!description.trim()) issues.push({ target:"product-description", text:"توضیحی با اطلاعات این کالا بنویسید." });
+    if (!seoDescription.trim() && !description.trim()) {
+      issues.push({ target:"product-seo-description", text:"توضیح فعلی نتیجهٔ جست‌وجو عمومی است. خلاصه‌ای ویژهٔ این کالا بنویسید." });
+    }
+    if (!image && !galleryImages.length) issues.push({ target:"product-cover", text:"برای کالا عکس اضافه کنید." });
+    if (image && !coverAlt.trim()) {
+      issues.push({ target:"product-cover-alt", text:"عکس کارت کالا متن جایگزین ندارد." });
+    }
+    gallery.forEach((entry,index) => {
+      if (entry.kind === "image" && entry.url !== image && !entry.alt?.trim()) {
+        issues.push({ target:`product-gallery-alt-${index}`, text:`عکس ${fa(index+1)} گالری متن جایگزین ندارد.` });
+      }
+    });
+    const specs = categorySpecifications(categoryTrail.map(item => item.seoSpecs ?? "").join("\n"));
+    const missing = missingSpecifications(specs,`${title}\n${description}`,kind === "variable" ? attributes : []);
+    missing.forEach(spec => issues.push({ target:"product-description", text:`در صورت کاربرد، «${spec}» را در مشخصات یا توضیحات کالا اضافه کنید.` }));
+    if (titleReview?.title === search.title && titleReview.duplicate) {
+      issues.push({ target:"product-seo-title", text:"یک کالای منتشرشده همین عنوان را برای نتایج جست‌وجو دارد." });
+    }
+  }
+
+  async function suggestText() {
+    setTextPending(true);
+    setTextResult(undefined);
+    try {
+      setTextResult(await suggestProductText({
+        title,description,category:categoryTrail.map(item => item.name).join(" / "),
+        attributes:kind === "variable"
+          ? attributes.map(item => ({ name:item.name,values:item.values.map(value => value.name) })) : [],
+      }));
+    } catch {
+      setTextResult({ error:"پیشنهادهای متنی دریافت نشد. دوباره تلاش کنید." });
+    } finally {
+      setTextPending(false);
+    }
+  }
+
+  async function reviewSeo() {
+    setSeoReview(true);
+    setTitleReview(undefined);
+    if (!search.title) return;
+    setReviewPending(true);
+    try {
+      setTitleReview({ title:search.title,...await checkProductSearchTitle({ id,title:search.title }) });
+    } catch {
+      setTitleReview({ title:search.title,error:"بررسی عنوان کالاهای منتشرشده انجام نشد." });
+    } finally {
+      setReviewPending(false);
+    }
+  }
   async function importProduct(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || busy || importing) return;
+    if (pending || busy || importing || textPending) return;
     setImporting(true);
     setImportMessage("");
     changeBusy(true);
@@ -346,6 +422,7 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
       const draft = result.draft;
       setBasalamUrl(sourceUrl);
       setTitle(draft.title); setDescription(draft.description);
+      setSeoTitle(""); setSeoDescription(""); setTextResult(undefined);
       setImage(draft.image); setImageAlt(""); setGallery(draft.gallery);
       setCategory(categories.find(item => item.name === draft.category)?.id ?? "");
       setSimple(draft.simple); setVariants(draft.variants); setAttributes(draft.attributes);
@@ -404,7 +481,7 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
     setFeedback({});
     start(async () => {
       try {
-        const result = await putProduct({ id,title,description,categoryId:category,image,imageAlt,gallery,kind,status,basalamUrl,
+        const result = await putProduct({ id,title,description,seoTitle,seoDescription,categoryId:category,image,imageAlt,gallery,kind,status,basalamUrl,
           alternativePurchase:alternativeUrl.trim() ? { url:alternativeUrl,type:purchaseType } : null,
           attributes:kind === "simple" ? [] : attributes, offers:offers.map(item => {
             const saved = savedOffers.get(item.id);
@@ -429,25 +506,49 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
     {!id && <form className="panel flow" onSubmit={importProduct}>
       <label>لینک کالای باسلام<input type="url" required dir="ltr" value={link} onChange={event => setLink(event.target.value)} disabled={pending || busy > 0}/></label>
       <PendingButton type="submit" className="button" busy={importing} pendingLabel="در حال دریافت از باسلام…"
-        disabled={pending || busy > 0}>پر کردن فرم از باسلام</PendingButton>
+        disabled={pending || busy > 0 || textPending}>پر کردن فرم از باسلام</PendingButton>
       {importMessage && <p role="status">{importMessage}</p>}
     </form>}
     <form onSubmit={submit} className="flow editor">
     <fieldset className="panel flow" disabled={pending || busy > 0}>
       <h2>اطلاعات کالا</h2>
-      <label>عنوان کالا<input required maxLength={150} value={title} onChange={(event) => setTitle(event.target.value)}/></label>
-      <label>توضیحات<textarea rows={4} maxLength={10000} value={description} onChange={(event) => setDescription(event.target.value)}/></label>
+      <PendingButton type="button" className="button" busy={textPending} pendingLabel="در حال نوشتن پیشنهادها…"
+        disabled={!title.trim()} onClick={suggestText}><Sparkles size={16}/> پیشنهاد متن با هوش مصنوعی</PendingButton>
+      {textResult?.error && <p className="notice error" role="alert">{textResult.error}</p>}
+      {suggestions && <p className="muted" role="status">پیشنهادها آماده‌اند. قبل از اعمال، جزئیات را با مشخصات کالا تطبیق دهید.</p>}
+      <label>عنوان کالا<input id="product-title" required maxLength={150} value={title} onChange={(event) => setTitle(event.target.value)}/></label>
+      <SeoSuggestion suggestion={suggestions?.title !== title ? suggestions?.title : undefined} onApply={setTitle}/>
+      <label>توضیحات<textarea id="product-description" rows={4} maxLength={10000} value={description} onChange={(event) => setDescription(event.target.value)}/></label>
+      <SeoSuggestion suggestion={suggestions?.description !== description ? suggestions?.description : undefined} onApply={setDescription}/>
       <div className="form-grid"><label>دسته‌بندی<select value={category} onChange={(event) => setCategory(event.target.value)}>
         <option value="">بدون دسته</option>{categoryOptions(categories).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         <label>نوع کالا<select value={kind} onChange={(event) => setKind(event.target.value as Product["kind"])}>
           <option value="simple">کالای ساده</option><option value="variable">کالای متغیر</option></select></label>
       </div>
-      <ImageField label="عکس کارت کالا" image={image} allowExisting onChange={url => {
+      <div id="product-cover"><ImageField label="عکس کارت کالا" image={image} allowExisting onChange={url => {
         if (url !== image) setImageAlt("");
         setImage(url);
-      }} onBusy={changeBusy} onPreview={showPreview}/>
-      {image && <label>متن جایگزین عکس کارت کالا<input value={imageAlt} maxLength={250}
-        onChange={event => setImageAlt(event.target.value)}/></label>}
+      }} onBusy={changeBusy} onPreview={showPreview}/></div>
+      {image && <ProductImageAltField key={image} id="product-cover-alt" label="متن جایگزین عکس کارت کالا"
+        url={image} title={title} alt={coverAlt} onChange={alt => {
+          setImageAlt(alt);
+          setGallery(before => before.map(entry => entry.kind === "image" && entry.url === image ? { ...entry,alt } : entry));
+        }}/>}
+    </fieldset>
+    <fieldset className="panel flow" disabled={pending || busy > 0}>
+      <h2>نمایش در جست‌وجو</h2>
+      <label>عنوان سئو (اختیاری)<input id="product-seo-title" value={seoTitle} maxLength={seoTitleLimit}
+        onChange={event => setSeoTitle(event.target.value)}/></label>
+      <SeoSuggestion suggestion={suggestions?.seoTitle !== seoTitle ? suggestions?.seoTitle : undefined} onApply={setSeoTitle}/>
+      <label>توضیح متا (اختیاری)<textarea id="product-seo-description" value={seoDescription} rows={3} maxLength={seoDescriptionLimit}
+        onChange={event => setSeoDescription(event.target.value)}/></label>
+      <SeoSuggestion suggestion={suggestions?.seoDescription !== seoDescription ? suggestions?.seoDescription : undefined} onApply={setSeoDescription}/>
+      <div className="seo-preview">
+        <strong>پیش‌نمایش تقریبی نتیجهٔ جست‌وجو</strong>
+        <small dir="ltr">{new URL(storeUrl).hostname}</small>
+        <p><bdi>{search.title ? `${search.title} | ${storeName}` : storeName}</bdi></p>
+        <p>{title.trim() || description.trim() || seoDescription.trim() ? search.description : ""}</p>
+      </div>
     </fieldset>
     <fieldset className="panel flow" disabled={pending || busy > 0}>
       <h2>لینک‌های خرید</h2>
@@ -467,7 +568,12 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
       </div>
     </fieldset>
     <fieldset className="panel" disabled={pending || busy > 0}>
-      <MediaEditor items={gallery} onChange={next => {
+      <MediaEditor items={gallery} productTitle={title} onChange={next => {
+        const nextCover = next.find(entry => entry.kind === "image" && entry.url === image);
+        const previousCover = gallery.find(entry => entry.kind === "image" && entry.url === image);
+        if (nextCover?.kind === "image" && previousCover?.kind === "image" && nextCover.alt !== previousCover.alt) {
+          setImageAlt(nextCover.alt ?? "");
+        }
         const removed = gallery.filter(old => !next.some(item => item.url === old.url)).map(item => item.url);
         if (removed.length) setVariants(before => before.map(item =>
           item.image !== image && removed.includes(item.image) ? {...item,image:""} : item));
@@ -522,6 +628,16 @@ export function ProductForm({ initial,categories }: { initial?: Product; categor
         </details>)}
       </fieldset>
     </>}
+    <fieldset className="panel flow" disabled={pending || busy > 0}>
+      <h2>سئو قبل از انتشار</h2>
+      <PendingButton type="button" className="button" busy={reviewPending} pendingLabel="در حال بررسی عنوان…"
+        onClick={reviewSeo}>بررسی قبل از انتشار</PendingButton>
+      {seoReview && <div aria-live="polite">
+        {issues.length > 0 ? <ul>{issues.map(issue => <li key={issue.text}><a href={`#${issue.target}`}>{issue.text}</a></li>)}</ul>
+          : <p>در بررسی فعلی مورد قابل‌اصلاحی پیدا نشد.</p>}
+        {titleReview?.title === search.title && titleReview.error && <p className="notice error">{titleReview.error}</p>}
+      </div>}
+    </fieldset>
     {feedback.error && <p className="notice error" role="alert">{feedback.error}</p>}
     {feedback.success && <p className="notice" role="status">{feedback.success}</p>}
     <div className="editor-buttons">

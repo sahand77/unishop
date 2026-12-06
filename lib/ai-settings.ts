@@ -34,6 +34,13 @@ export async function aiSettings(): Promise<AiSettings> {
   return { endpoint: saved?.endpoint ?? "", model: saved?.model ?? "", hasApiKey: Boolean(saved?.encryptedKey) };
 }
 
+export async function savedAiConnection() {
+  const saved = await storedAiSettings();
+  if (!saved?.endpoint || !saved.model) return null;
+  const apiKey = saved.encryptedKey ? await decryptIntegrationSecret(saved.encryptedKey) : "";
+  return { endpoint: saved.endpoint, model: saved.model, apiKey };
+}
+
 export async function testCredential(input: AiSettingsInput) {
   if (input.removeKey || input.apiKey) return input.removeKey ? "" : input.apiKey;
   const saved = await storedAiSettings();
