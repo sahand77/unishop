@@ -1,4 +1,4 @@
-import { localizeBasalamImages } from "../lib/basalam-images";
+import { localizeBasalamMedia } from "../lib/basalam-media";
 import { closeDb, db, transaction } from "../lib/db";
 import type { ProductMedia } from "../lib/product-media";
 
@@ -21,7 +21,7 @@ async function run() {
   let failed = 0;
   for (const product of rows) {
     try {
-      const media = await localizeBasalamImages(product.image,product.gallery,product.offers.map(offer => offer.image));
+      const media = await localizeBasalamMedia(product.image,product.gallery,product.offers.map(offer => offer.image));
       if (!media.changed) continue;
       await transaction(async client => {
         const result = await client.query(`

@@ -103,12 +103,16 @@ test("لینک‌های خرید کالا ثبت، ویرایش و حذف می�
   assert.equal(cleared.alternativePurchase,null);
 });
 
-test("عکس باسلام قبل از ذخیرهٔ کالا کپی می‌شود و در صورت خطا آدرس قبلی حفظ می‌شود", async t => {
+test("رسانهٔ باسلام بین کالاها دوباره استفاده می‌شود و در صورت خطا آدرس قبلی حفظ می‌شود", async t => {
   const source = "https://statics.basalam.com/test/photo.png";
   const video = "https://statics.basalam.com/test/video.mp4";
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSLsAAAAASUVORK5CYII=","base64");
-  const fetchImage = t.mock.method(globalThis,"fetch",async (url: string) =>
-    url === source ? new Response(png) : new Response(null,{ status:404 }));
+  const mp4 = Buffer.concat([Buffer.from([0,0,0,24]),Buffer.from("ftypisom"),Buffer.alloc(12)]);
+  const fetchMedia = t.mock.method(globalThis,"fetch",async (url: string) => {
+    if (url === source) return new Response(png);
+    if (url === video) return new Response(mp4);
+    return new Response(null,{ status:404 });
+  });
   const previousDir = process.env.UNISHOP_DATA_DIR;
   const directory = await mkdtemp(join(tmpdir(),"unishop-images-"));
   process.env.UNISHOP_DATA_DIR = directory;
@@ -124,13 +128,18 @@ test("عکس باسلام قبل از ذخیرهٔ کالا کپی می‌شود
     assert.equal(saved.gallery[0].url,saved.image);
     assert.equal(saved.imageAlt,"عکس اصلی کالا");
     assert.deepEqual(saved.gallery[0],{ kind:"image",url:saved.image,alt:"نمای نزدیک کالا" });
-    assert.equal(saved.gallery[1].url,video);
+    const savedVideo = saved.gallery[1];
+    assert.equal(savedVideo.kind,"video");
+    assert.match(savedVideo.url,/^\/uploads\/[a-f0-9]{36}\.mp4$/);
     assert.equal(saved.offers[0].image,saved.image);
     assert.deepEqual(await readFile(join(directory,"uploads",saved.image.split("/").at(-1)!)),png);
-    await saveProduct({ ...input,id });
-    assert.equal(fetchImage.mock.callCount(),1);
+    assert.deepEqual(await readFile(join(directory,"uploads",savedVideo.url.split("/").at(-1)!)),mp4);
+    const secondId = await saveProduct({ ...input,offers:[{ ...input.offers[0],id:randomUUID(),sku:randomUUID() }] });
+    assert.deepEqual((await product(secondId)).gallery,saved.gallery);
+    assert.equal(fetchMedia.mock.callCount(),2);
     await assert.rejects(() => saveProduct({ ...input,id,image:`${source}?missing` }),/کپی عکس/);
-    assert.equal((await product(id)).image,saved.image);
+    await assert.rejects(() => saveProduct({ ...input,id,gallery:[{ kind:"video",url:source }] }),/کپی ویدئو/);
+    assert.deepEqual((await product(id)).gallery,saved.gallery);
   } finally {
     if (previousDir === undefined) delete process.env.UNISHOP_DATA_DIR;
     else process.env.UNISHOP_DATA_DIR = previousDir;

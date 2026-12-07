@@ -23,14 +23,16 @@ function detectFormat(bytes: Buffer) {
   if (bytes.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3])) && bytes.subarray(4,64).includes(Buffer.from("webm"))) return "webm";
 }
 
-export async function storeUpload(body: ReadableStream<Uint8Array>, signal: AbortSignal, imageId?: string): Promise<ProductMedia | null> {
+type ImportedMedia = { id: string; kind: ProductMedia["kind"]; maxBytes: number };
+
+export async function storeUpload(body: ReadableStream<Uint8Array>, signal: AbortSignal, imported?: ImportedMedia): Promise<ProductMedia | null> {
   const header = Buffer.alloc(64);
   let headerLength = 0;
   let bytes = 0;
   const inspect = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       bytes += chunk.length;
-      if (imageId && bytes > 25 * 1024 * 1024) return callback(new Error("Image exceeds 25 MiB"));
+      if (imported && bytes > imported.maxBytes) return callback(new Error("Imported media exceeds its size limit"));
       if (headerLength < header.length) {
         headerLength += chunk.copy(header,headerLength,0,header.length - headerLength);
         if (headerLength === header.length && !detectFormat(header)) return callback(unsupportedFormat);
@@ -50,10 +52,10 @@ export async function storeUpload(body: ReadableStream<Uint8Array>, signal: Abor
     const format = detectFormat(header.subarray(0,headerLength));
     if (!format) throw unsupportedFormat;
     const kind = format === "mp4" || format === "webm" ? "video" : "image";
-    if (imageId && kind !== "image") throw unsupportedFormat;
+    if (imported && kind !== imported.kind) throw unsupportedFormat;
 
-    const name = `${imageId ?? id}.${format}`;
-    publishIndexedMedia(directory, temporary, name, kind, Boolean(imageId));
+    const name = `${imported?.id ?? id}.${format}`;
+    publishIndexedMedia(directory, temporary, name, kind, Boolean(imported));
     return { url:`/uploads/${name}`,kind };
   } finally {
     await rm(temporary,{ force:true });

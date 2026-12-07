@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { basalamId } from "./basalam";
-import { localizeBasalamImages } from "./basalam-images";
+import { localizeBasalamMedia } from "./basalam-media";
 import { digits } from "./contact";
 import { db, transaction } from "./db";
 import { basalamMediaUrl } from "./product-media";
@@ -249,7 +249,7 @@ export async function saveProduct(input: unknown, createOnly = false) {
   const previousGallery = item.id && !item.gallery
     ? (await db().query<{ gallery: Product["gallery"] }>("SELECT gallery FROM products WHERE id=$1",[item.id])).rows[0]?.gallery
     : undefined;
-  const media = await localizeBasalamImages(item.image,item.gallery ?? previousGallery,offers.map(offer => offer.image));
+  const media = await localizeBasalamMedia(item.image,item.gallery ?? previousGallery,offers.map(offer => offer.image));
   return transaction(async (client) => {
     if (item.id) await client.query(
       'SELECT id FROM offers WHERE product_id=$1 ORDER BY id COLLATE "C" FOR UPDATE', [item.id]);
