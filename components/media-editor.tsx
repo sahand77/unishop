@@ -1,49 +1,16 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type DragEvent } from "react";
-import { GripVertical, ImagePlus, Play, Trash2, X } from "lucide-react";
+import { useState, type DragEvent } from "react";
+import { GripVertical, ImagePlus, Play, Trash2 } from "lucide-react";
 import type { ProductMedia } from "@/lib/product-media";
 import { fa } from "@/lib/shared";
 import { MediaLibrary } from "./media-library";
+import { MediaPreviewButton } from "./media-preview";
 import { ProductImageAltField } from "./product-seo-fields";
 
-export type ShowMediaPreview = (media: ProductMedia, label: string, onSelect?: () => void) => void;
-
-export function MediaPreviewDialog({ media, label, onSelect, onClose }: {
-  media: ProductMedia; label: string; onSelect?: () => void; onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const title = useId();
-
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-
-  function close() {
-    dialog.current?.close();
-    onClose();
-  }
-
-  return <dialog ref={dialog} className="admin-media-dialog" aria-labelledby={title} onCancel={event => {
-    event.preventDefault();
-    close();
-  }}>
-    <div className="section-head">
-      <h2 id={title}>{label}</h2>
-      <button type="button" className="icon-link" aria-label="بستن پیش‌نمایش" onClick={close}><X size={20}/></button>
-    </div>
-    {media.kind === "video" ? <video src={media.url} controls playsInline preload="metadata" aria-label={label}/>
-      : <img src={media.url} alt={label}/>}
-    {onSelect && <button type="button" className="button primary" onClick={() => {
-      onSelect();
-      close();
-    }}>انتخاب برای ترکیب</button>}
-  </dialog>;
-}
-
-export function MediaEditor({ items,onChange,onBusy,onPreview,productTitle }: {
+export function MediaEditor({ items,onChange,onBusy,productTitle }: {
   items: ProductMedia[]; onChange: (items: ProductMedia[]) => void; onBusy: (busy: boolean) => void;
-  onPreview: ShowMediaPreview; productTitle: string;
+  productTitle: string;
 }) {
   const [libraryOpen,setLibraryOpen] = useState(false);
   const [draggedUrl,setDraggedUrl] = useState("");
@@ -109,13 +76,12 @@ export function MediaEditor({ items,onChange,onBusy,onPreview,productTitle }: {
         : dropIndex === items.length && index === items.length - 1 ? "after" : undefined;
       return <li className="media-editor-card" key={item.url} data-dragging={index === draggedIndex || undefined} data-drop-edge={dropEdge}>
         <div className="media-editor-card-visual">
-          <button type="button" className="media-editor-preview" aria-label={`پیش‌نمایش ${label}`} aria-haspopup="dialog"
-            onClick={() => onPreview(item,label)}>
+          <MediaPreviewButton media={item} label={label} className="media-editor-preview">
             {item.kind === "image" ? <img src={item.url} alt="" draggable={false} loading="lazy"/> : <>
               <video src={`${item.url}#t=0.1`} preload="metadata" muted playsInline aria-hidden="true"/>
               <span className="media-editor-play"><Play size={16} fill="currentColor" aria-hidden="true"/></span>
             </>}
-          </button>
+          </MediaPreviewButton>
           {item.kind === "image" && <span className="media-editor-badge">{label}</span>}
         </div>
         <div className="media-editor-actions">

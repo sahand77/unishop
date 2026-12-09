@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
 import type { ProductMedia } from "@/lib/product-media";
 import { fa } from "@/lib/shared";
+import { MediaPreviewButton } from "./media-preview";
 import { PendingButton } from "./pending-button";
 
 type MediaPage = { items: ProductMedia[]; nextCursor: string | null };
@@ -114,16 +115,25 @@ export function MediaLibrary({ selected, imagesOnly = false, onSelect, onBusy, o
       {result.items.map((media, index) => {
         const added = selected.some(item => item.url === media.url);
         const label = `${media.kind === "image" ? "عکس" : "ویدئو"} ${fa(index + 1)}`;
+        if (imagesOnly) return <li key={media.url}>
+          <MediaPreviewButton media={media} label={label} className="button media-library-item"
+            onSelect={added || progress ? undefined : () => {
+              onSelect([media]);
+              dialog.current?.close();
+            }}>
+            <img src={media.url} loading="lazy" alt=""/>
+            <span>{added ? "انتخاب شده" : label}</span>
+          </MediaPreviewButton>
+        </li>;
+
         return <li key={media.url}>
           <button type="button" className="button media-library-item" disabled={added || !!progress}
-            onClick={() => {
-              onSelect([media]);
-              if (imagesOnly) dialog.current?.close();
-            }} aria-label={`${added ? "اضافه شده" : "انتخاب"}، ${label}`}>
+            onClick={() => onSelect([media])} aria-label={`${added ? "اضافه شده" : "انتخاب"}، ${label}`}>
             {media.kind === "image" ? <img src={media.url} loading="lazy" alt=""/>
               : <video src={`${media.url}#t=0.1`} preload="metadata" muted aria-hidden="true"/>}
             <span>{added ? "اضافه شده" : label}</span>
           </button>
+          <MediaPreviewButton media={media} label={label} className="icon-link media-library-preview"/>
         </li>;
       })}
     </ul>}

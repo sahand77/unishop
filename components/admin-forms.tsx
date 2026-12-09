@@ -14,8 +14,9 @@ import type { CredentialSource, Integration } from "@/lib/integration-settings";
 import { fa, purchaseTypes, selectionKey, type Attribute, type Category, type Offer, type Product, type PurchaseType } from "@/lib/shared";
 import { offerMedia, type ProductMedia } from "@/lib/product-media";
 import type { StoreFooterSettings } from "@/lib/store-settings";
-import { MediaEditor, MediaPreviewDialog, type ShowMediaPreview } from "./media-editor";
+import { MediaEditor } from "./media-editor";
 import { MediaLibrary, uploadMedia } from "./media-library";
+import { MediaPreviewButton } from "./media-preview";
 import { PendingButton, PendingSubmitButton } from "./pending-button";
 import { SettingsForm } from "./settings-navigation";
 import { ProductImage } from "./product-image";
@@ -206,9 +207,9 @@ export function CategoryForm({ category, parents, defaultParent = "" }: {
   </form>;
 }
 
-function ImageField({ image,onChange,onBusy,label,onPreview,allowExisting = false }: {
+function ImageField({ image,onChange,onBusy,label,allowExisting = false }: {
   image: string; onChange: (url: string) => void; onBusy: (busy: boolean) => void; label: string;
-  onPreview?: ShowMediaPreview; allowExisting?: boolean;
+  allowExisting?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy,setBusy] = useState(false);
@@ -230,13 +231,14 @@ function ImageField({ image,onChange,onBusy,label,onPreview,allowExisting = fals
   }
   return <div className="flow">
     <span className="field-label">{label}</span><div className="upload-inner">
-      {image && onPreview ? <button type="button" className="media-preview-trigger" aria-label={`پیش‌نمایش ${label}`}
-        aria-haspopup="dialog" onClick={() => onPreview({kind:"image",url:image},label)}>
+      {allowExisting ? <button type="button" className="media-preview-trigger" aria-haspopup="dialog"
+        aria-label={`انتخاب یا بارگذاری ${label}`} title={`انتخاب یا بارگذاری ${label}`} onClick={() => setLibraryOpen(true)}>
+        {image ? <ProductImage className="upload-preview" src={image} title=""/>
+          : <span className="image-empty upload-preview"><ImagePlus size={24} aria-hidden="true"/></span>}
+      </button> : image ? <MediaPreviewButton className="media-preview-trigger" media={{kind:"image",url:image}} label={label}>
         <ProductImage className="upload-preview" src={image} title=""/>
-      </button> : <ProductImage className="upload-preview" src={image} title={label}/>}
-      {allowExisting ? <button type="button" className="button" aria-haspopup="dialog" onClick={() => setLibraryOpen(true)}>
-        <ImagePlus size={17}/> انتخاب یا بارگذاری عکس
-      </button> : <PendingButton type="button" className="button" busy={busy} pendingLabel="در حال بارگذاری…" onClick={() => input.current?.click()}>
+      </MediaPreviewButton> : <ProductImage className="upload-preview" src={image} title={label}/>}
+      {!allowExisting && <PendingButton type="button" className="button" busy={busy} pendingLabel="در حال بارگذاری…" onClick={() => input.current?.click()}>
         <ImagePlus size={17}/> بارگذاری تصویر
       </PendingButton>}
       {image && <button type="button" className="icon-link danger" aria-label="حذف تصویر" disabled={busy} onClick={() => onChange("")}><Trash2 size={18}/></button>}
@@ -281,9 +283,11 @@ function VariantMediaPicker({ media, current, defaultMedia, onSelect, onClose }:
         <button type="button" className="button media-library-item" aria-pressed={(current?.url ?? "") === url}
           onClick={() => choose(url)}>
           {entry?.kind === "image" ? <img src={entry.url} alt="" loading="lazy"/>
-            : <span className="image-empty">{entry ? <Video size={20} aria-hidden="true"/> : <ImagePlus size={20} aria-hidden="true"/>}</span>}
+            : entry ? <video src={`${entry.url}#t=0.1`} preload="metadata" muted playsInline aria-hidden="true"/>
+            : <span className="image-empty"><ImagePlus size={20} aria-hidden="true"/></span>}
           <span>{label}</span>
         </button>
+        {entry && <MediaPreviewButton media={entry} label={label} className="icon-link media-library-preview"/>}
       </li>)}
     </ul>
   </dialog>;
@@ -382,13 +386,11 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
   const [link,setLink] = useState("");
   const [importing,setImporting] = useState(false);
   const [importMessage,setImportMessage] = useState("");
-  const [preview,setPreview] = useState<{ media: ProductMedia; label: string; onSelect?: () => void } | null>(null);
   const [textPending,setTextPending] = useState(false);
   const [textResult,setTextResult] = useState<Awaited<ReturnType<typeof suggestProductText>>>();
   const [seoReview,setSeoReview] = useState(false);
   const [reviewPending,setReviewPending] = useState(false);
   const [titleReview,setTitleReview] = useState<{ title: string; duplicate?: boolean; error?: string }>();
-  const showPreview: ShowMediaPreview = (media,label,onSelect) => setPreview({ media,label,onSelect });
   const cover: ProductMedia | undefined = image ? {kind:"image",url:image} : undefined;
   const variantMedia = cover && !gallery.some(entry => entry.url === cover.url) ? [cover,...gallery] : gallery;
   const defaultMedia = gallery[0]?.kind === "video" ? gallery[0] : cover ?? gallery[0];
@@ -575,7 +577,7 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
       <div id="product-cover"><ImageField label="عکس کارت کالا" image={image} allowExisting onChange={url => {
         if (url !== image) setImageAlt("");
         setImage(url);
-      }} onBusy={changeBusy} onPreview={showPreview}/></div>
+      }} onBusy={changeBusy}/></div>
       {image && <ProductImageAltField key={image} id="product-cover-alt" label="متن جایگزین عکس کارت کالا"
         url={image} title={title} alt={coverAlt} onChange={alt => {
           setImageAlt(alt);
@@ -634,7 +636,7 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
         if (removed.length) setVariants(before => before.map(item =>
           item.image !== image && removed.includes(item.image) ? {...item,image:""} : item));
         setGallery(next);
-      }} onBusy={changeBusy} onPreview={showPreview}/>
+      }} onBusy={changeBusy}/>
     </fieldset>
     <details className="panel product-editor-details">
       <summary>سئو و نمایش در جست‌وجو</summary>
@@ -692,7 +694,6 @@ export function ProductForm({ initial,categories,storeName,storeUrl }: {
       </div>
     </div>
   </form>
-  {preview && <MediaPreviewDialog {...preview} onClose={() => setPreview(null)}/>}
   </div>;
 }
 
