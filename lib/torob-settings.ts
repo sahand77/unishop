@@ -1,5 +1,6 @@
 import { db, transaction } from "./db";
 import { encryptIntegrationSecret } from "./integration-settings";
+import { nextPageCount, paginationLimit } from "./pagination";
 import type { Product } from "./shared";
 
 export async function torobSettings() {
@@ -49,13 +50,13 @@ export async function pendingTorobOffers(page: number) {
     SELECT t.offer_id, o.product_id, p.title, o.sku, p.attributes, o.options, t.visible, t.changed
     FROM torob_offers t JOIN offers o ON o.id=t.offer_id JOIN products p ON p.id=o.product_id
     WHERE t.pending ORDER BY t.changed,t.offer_id LIMIT $1 OFFSET $2
-  `, [pageSize + 1, BigInt(page - 1) * BigInt(pageSize)]);
+  `, [paginationLimit(pageSize), BigInt(page - 1) * BigInt(pageSize)]);
   return {
     items: rows.slice(0, pageSize).map(({ attributes, options, ...item }) => ({
       ...item,
       attributes: JSON.parse(attributes) as Product["attributes"],
       options: JSON.parse(options) as Record<string, string>,
     })),
-    hasNext: rows.length > pageSize,
+    nextPages: nextPageCount(rows.length, pageSize),
   };
 }

@@ -14,7 +14,7 @@ export default async function AdminCarts({ searchParams }: {
   const { page: value } = await searchParams;
   const requested = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : 1;
   const page = requested > 0 && requested < 1_000_000_000 ? requested : 1;
-  const { items: carts, hasNext } = await shoppingCartPage(page);
+  const { items: carts, nextPages } = await shoppingCartPage(page);
 
   return <div className="flow">
     <h1>سبدهای خرید</h1>
@@ -46,7 +46,7 @@ export default async function AdminCarts({ searchParams }: {
         })}</tbody>
       </table> : <p className="muted">{page === 1 ? "هنوز سبد خرید غیرخالی ثبت نشده است." : "در این صفحه سبد خریدی وجود ندارد."}</p>}
     </div>
-    <ProductPagination page={page} hasNext={hasNext} href={number => number === 1 ? path : `${path}?page=${number}`}
+    <ProductPagination page={page} nextPages={nextPages} href={number => number === 1 ? path : `${path}?page=${number}`}
       label="صفحه‌بندی سبدهای خرید"/>
   </div>;
 }

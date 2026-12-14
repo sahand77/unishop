@@ -74,7 +74,7 @@ export default async function Home(props: PageProps) {
   const path = group ? categoryPath(groups,group.id) : [];
   const children = groups.filter(item => item.parentId === (group?.id ?? null));
   const showIntro = !category && !search && page === 1;
-  const [{ items, hasNext }, featured, name] = await Promise.all([
+  const [{ items, nextPages }, featured, name] = await Promise.all([
     loadItems(page,category,search),
     showIntro ? loadFeaturedProduct() : undefined,
     showIntro ? storeName() : undefined,
@@ -132,7 +132,7 @@ export default async function Home(props: PageProps) {
       {items.length ? <ProductCards items={items} groups={groups}/> : <p className="panel empty">
         {search ? "کالایی برای این جست‌وجو پیدا نشد." : "در این بخش هنوز کالایی منتشر نشده است."}
       </p>}
-      <ProductPagination page={page} hasNext={hasNext} href={(target) => `${catalogUrl(category,search,target)}#products`}/>
+      <ProductPagination page={page} nextPages={nextPages} href={(target) => `${catalogUrl(category,search,target)}#products`}/>
     </section>
     {showIntro && <section className="shop-guide" aria-labelledby="shop-guide-title">
       <h2 id="shop-guide-title">خرید شال، روسری، چادر و عبا از <bdi>{name}</bdi></h2>

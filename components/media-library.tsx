@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
+import { pageNumbers } from "@/lib/pagination";
 import type { ProductMedia } from "@/lib/product-media";
 import { fa } from "@/lib/shared";
 import { MediaPreviewButton } from "./media-preview";
 import { PendingButton } from "./pending-button";
 
-type MediaPage = { items: ProductMedia[]; nextCursor: string | null };
+type MediaPage = { items: ProductMedia[]; nextCursors: string[] };
 
 export async function uploadMedia(file: File): Promise<ProductMedia> {
   const response = await fetch("/api/uploads",{
@@ -33,6 +34,8 @@ export function MediaLibrary({ selected, imagesOnly = false, onSelect, onBusy, o
   const cursor = cursors[page - 1];
   const [result, setResult] = useState<MediaPage | null>(null);
   const [failed, setFailed] = useState(false);
+  const nextPages = result?.nextCursors.length ?? 0;
+  const loading = !result && !failed;
   const [progress,setProgress] = useState("");
   const [errors,setErrors] = useState<string[]>([]);
   const select = useRef(onSelect);
@@ -59,10 +62,10 @@ export function MediaLibrary({ selected, imagesOnly = false, onSelect, onBusy, o
     return () => controller.abort();
   }, [cursor, imagesOnly]);
 
-  function changePage(next: (string | null)[]) {
+  function changePage(target: number) {
     setResult(null);
     setFailed(false);
-    setCursors(next);
+    setCursors([...cursors, ...(result?.nextCursors ?? [])].slice(0, target));
   }
 
   async function addFiles(files: File[]) {
@@ -109,7 +112,7 @@ export function MediaLibrary({ selected, imagesOnly = false, onSelect, onBusy, o
       onClick={() => input.current?.click()}><ImagePlus size={18}/> بارگذاری فایل جدید</PendingButton>
     {errors.length > 0 && <ul className="notice error" role="alert">{errors.map((error,index) => <li key={index}>{error}</li>)}</ul>}
     {failed && <p className="notice error" role="alert">دریافت فهرست رسانه‌ها انجام نشد.</p>}
-    {!failed && !result && <p role="status">در حال دریافت فهرست رسانه‌ها…</p>}
+    {loading && <p role="status">در حال دریافت فهرست رسانه‌ها…</p>}
     {result && result.items.length === 0 && <p role="status">در این صفحه فایلی وجود ندارد.</p>}
     {result && result.items.length > 0 && <ul className="media-library-grid">
       {result.items.map((media, index) => {
@@ -137,12 +140,17 @@ export function MediaLibrary({ selected, imagesOnly = false, onSelect, onBusy, o
         </li>;
       })}
     </ul>}
-    {(page > 1 || result?.nextCursor) && <div className="media-library-pages">
-      <button type="button" className="button" disabled={page === 1 || (!result && !failed)}
-        onClick={() => changePage(cursors.slice(0, -1))}>صفحهٔ قبل</button>
-      <span>صفحهٔ {fa(page)}</span>
-      <button type="button" className="button" disabled={!result?.nextCursor}
-        onClick={() => { if (result?.nextCursor) changePage([...cursors, result.nextCursor]); }}>صفحهٔ بعد</button>
-    </div>}
+    {(page > 1 || nextPages > 0) && <nav className="media-library-pages" aria-label="صفحه‌بندی رسانه‌ها">
+      <button type="button" className="button" disabled={page === 1 || loading}
+        onClick={() => changePage(page - 1)}>صفحهٔ قبل</button>
+      <div className="pagination-numbers">
+        {pageNumbers(page, nextPages).map(number => number === page
+          ? <span key={number} className="button primary" aria-current="page" aria-label={`صفحهٔ ${fa(number)}`}>{fa(number)}</span>
+          : <button key={number} type="button" className="button" aria-label={`صفحهٔ ${fa(number)}`} disabled={loading}
+            onClick={() => changePage(number)}>{fa(number)}</button>)}
+      </div>
+      <button type="button" className="button" disabled={nextPages === 0}
+        onClick={() => changePage(page + 1)}>صفحهٔ بعد</button>
+    </nav>}
   </dialog>;
 }

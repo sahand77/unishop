@@ -293,10 +293,10 @@ test("صفحه‌بندی کالا پس از اعمال فیلترها و اول
   await db().query("INSERT INTO categories (id,name) VALUES ($1,$2)",[category,"دستهٔ صفحه‌بندی"]);
   const result = await db().query<{ id: string }>(`
     INSERT INTO products (id,title,description,category_id,kind,status,image,attributes,updated)
-    SELECT $1 || '-' || n, CASE WHEN n=15 THEN 'عنوان دیگر' ELSE 'كالای صفحه‌بندی' END,
+    SELECT $1 || '-' || n, CASE WHEN n>16 THEN 'فهرست کامل' WHEN n=15 THEN 'عنوان دیگر' ELSE 'كالای صفحه‌بندی' END,
       '', CASE WHEN n=16 THEN NULL ELSE $1 END, 'simple',
       CASE WHEN n=14 THEN 'draft' ELSE 'published' END, '', '[]', n
-    FROM generate_series(1,16) AS series(n)
+    FROM generate_series(1,75) AS series(n)
     RETURNING id`,[category]);
   try {
     await db().query(`INSERT INTO offers (id,product_id,options,combination,price,stock,weight,sku,image,active,archived)
@@ -306,20 +306,23 @@ test("صفحه‌بندی کالا پس از اعمال فیلترها و اول
       FROM generate_series(1,13) AS series(n) WHERE n IN (1,11,12,13)`,[category]);
     const first = await productPage(1,true,category,"کالای");
     const second = await productPage(2,true,category,"کالای");
-    assert.equal(first.hasNext,true);
+    assert.equal(first.nextPages,1);
     assert.deepEqual(first.items.map(item => item.id),[1,13,12,11,10,9,8,7,6,5,4,3].map(n => `${category}-${n}`));
     assert.deepEqual(second.items.map(item => item.id),[`${category}-2`]);
-    assert.equal(second.hasNext,false);
-    assert.deepEqual(await productPage(3,true,category,"کالای"),{ items:[],hasNext:false });
+    assert.equal(second.nextPages,0);
+    assert.deepEqual(await productPage(3,true,category,"کالای"),{ items:[],nextPages:0 });
     assert.equal((await productPage(1,false,category,"کالای")).items[0].status,"draft");
     const published = await productPage(1,false,category,"کالای","published");
-    assert.equal(published.hasNext,true);
+    assert.equal(published.nextPages,1);
     assert.deepEqual(published.items.map(item => item.id),
       [13,12,11,10,9,8,7,6,5,4,3,2].map(n => `${category}-${n}`));
     const drafts = await productPage(1,false,category,"کالای","draft");
-    assert.equal(drafts.hasNext,false);
+    assert.equal(drafts.nextPages,0);
     assert.deepEqual(drafts.items.map(item => item.id),[`${category}-14`]);
-    assert.deepEqual(await productPage(1,false,category,"عنوان دیگر","draft"),{ items:[],hasNext:false });
+    assert.deepEqual(await productPage(1,false,category,"عنوان دیگر","draft"),{ items:[],nextPages:0 });
+    const pages = await Promise.all([1,2,3,4,5].map(page => productPage(page,true,category,"فهرست کامل")));
+    assert.deepEqual(pages.map(page => page.nextPages),[3,3,2,1,0]);
+    assert.deepEqual(pages.map(page => page.items.length),[12,12,12,12,11]);
   } finally {
     await db().query("DELETE FROM offers WHERE product_id=ANY($1::text[])",[result.rows.map(row => row.id)]);
     await db().query("DELETE FROM products WHERE id=ANY($1::text[])",[result.rows.map(row => row.id)]);

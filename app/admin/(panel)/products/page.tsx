@@ -32,7 +32,7 @@ export default async function AdminProducts({ searchParams }: {
   const status = params.status === "draft" ? "draft" : "published";
   const search = typeof params.q === "string" ? params.q.replaceAll("\0","").trim().slice(0,maxSearchLength) : "";
   const page = parseProductPage(params.page);
-  const [{ items: list, hasNext },groups] = await Promise.all([productPage(page,false,"",search,status),categories()]);
+  const [{ items: list, nextPages },groups] = await Promise.all([productPage(page,false,"",search,status),categories()]);
   if (page > 1 && !list.length) notFound();
   const labels = new Map(categoryOptions(groups).map(item => [item.id,item.label]));
   const rows = list.map(({ id, title, image, kind, categoryId, offers }) => {
@@ -57,6 +57,6 @@ export default async function AdminProducts({ searchParams }: {
     </form>
     {rows.length ? <AdminProductPrices key={productsHref(status,search,page)} items={rows}/>
       : <div className="panel"><p className="muted">{emptyMessage}</p></div>}
-    <ProductPagination page={page} hasNext={hasNext} href={(target) => productsHref(status,search,target)}/>
+    <ProductPagination page={page} nextPages={nextPages} href={(target) => productsHref(status,search,target)}/>
   </div>;
 }

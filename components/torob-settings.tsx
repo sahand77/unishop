@@ -10,7 +10,7 @@ const settingsPath = "/admin/settings/connections";
 const formatter = new Intl.DateTimeFormat("fa-IR", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Tehran" });
 
 export async function TorobSettings({ page }: { page: number }) {
-  const [settings, { items, hasNext }] = await Promise.all([torobSettings(), pendingTorobOffers(page)]);
+  const [settings, { items, nextPages }] = await Promise.all([torobSettings(), pendingTorobOffers(page)]);
   return <>
     <section className="panel flow">
       <h3>ترب</h3>
@@ -30,7 +30,7 @@ export async function TorobSettings({ page }: { page: number }) {
           <td><time dateTime={item.changed.toISOString()}>{formatter.format(item.changed)}</time></td>
         </tr>)}</tbody>
       </table></div> : <p className="muted">{page > 1 ? "در این صفحه تغییری در انتظار ارسال نیست." : "تغییری در انتظار ارسال نیست."}</p>}
-      <ProductPagination page={page} hasNext={hasNext} label="صفحه‌بندی تغییرات ترب" href={target => target === 1 ? settingsPath : `${settingsPath}?page=${target}`}/>
+      <ProductPagination page={page} nextPages={nextPages} label="صفحه‌بندی تغییرات ترب" href={target => target === 1 ? settingsPath : `${settingsPath}?page=${target}`}/>
     </section>
   </>;
 }

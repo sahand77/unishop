@@ -5,6 +5,7 @@ import { basalamId } from "./basalam";
 import { localizeBasalamMedia } from "./basalam-media";
 import { digits } from "./contact";
 import { db, transaction } from "./db";
+import { nextPageCount, paginationLimit } from "./pagination";
 import { basalamMediaUrl } from "./product-media";
 import { categorySpecifications, seoDescriptionLimit, seoTitleLimit } from "./product-seo";
 import { money, selectionKey, type Category, type Offer, type Product } from "./shared";
@@ -87,8 +88,8 @@ export async function productPage(page: number, publicOnly = false, category = "
       AND ($3='' OR strpos(translate(lower(p.title),'كي','کی'),translate(lower($3),'كي','کی')) > 0)
       AND ($6::text IS NULL OR p.status=$6)
     ORDER BY ($1::boolean AND ${productAvailable}) DESC, p.updated DESC, p.sequence DESC, p.id
-    LIMIT $4 OFFSET $5`,[publicOnly,category,search,productsPerPage + 1,(page - 1) * productsPerPage,status ?? null]);
-  return { items: rows.slice(0,productsPerPage).map(hydrate), hasNext: rows.length > productsPerPage };
+    LIMIT $4 OFFSET $5`,[publicOnly,category,search,paginationLimit(productsPerPage),(page - 1) * productsPerPage,status ?? null]);
+  return { items: rows.slice(0,productsPerPage).map(hydrate), nextPages: nextPageCount(rows.length,productsPerPage) };
 }
 
 export async function productCount() {

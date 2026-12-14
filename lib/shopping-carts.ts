@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { variationName } from "./catalog";
 import { db } from "./db";
+import { nextPageCount, paginationLimit } from "./pagination";
 import type { Attribute, CartLine, Offer } from "./shared";
 
 export const cartSnapshotSchema = z.object({
@@ -62,7 +63,7 @@ export async function shoppingCartPage(page: number) {
       LEFT JOIN offers o ON o.id = line.item->>'id'
       LEFT JOIN products p ON p.id = o.product_id
     ) AS details
-    ORDER BY cart.updated DESC, cart.id DESC`, [pageSize + 1, (page - 1) * pageSize]);
+    ORDER BY cart.updated DESC, cart.id DESC`, [paginationLimit(pageSize), (page - 1) * pageSize]);
   const items = rows.slice(0, pageSize).map(cart => ({
     ...cart,
     items: cart.items.map(({ attributes, options, ...line }) => ({
@@ -72,5 +73,5 @@ export async function shoppingCartPage(page: number) {
         : "",
     })),
   }));
-  return { items, hasNext: rows.length > pageSize };
+  return { items, nextPages: nextPageCount(rows.length, pageSize) };
 }

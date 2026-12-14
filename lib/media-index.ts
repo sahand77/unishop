@@ -1,6 +1,7 @@
 import { linkSync, lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { nextPageCount, paginationLimit } from "./pagination";
 import { mediaFormats, uploadedMediaExtension, type ProductMedia } from "./product-media";
 
 type MediaRow = { name: string; kind: ProductMedia["kind"]; saved_at: number };
@@ -113,9 +114,12 @@ export function listIndexedMedia(directory: string, imagesOnly: boolean, cursor:
       SELECT name, kind, saved_at FROM media
       ${filters.length ? "WHERE " + filters.join(" AND ") : ""}
       ORDER BY saved_at DESC, name DESC LIMIT ?
-    `).all(...(cursor ?? []), pageSize + 1) as MediaRow[];
+    `).all(...(cursor ?? []), paginationLimit(pageSize)) as MediaRow[];
     const items = rows.slice(0, pageSize).map(({ name, kind }): ProductMedia => ({ url: `/uploads/${name}`, kind }));
-    const last = rows[pageSize - 1];
-    return { items, nextCursor: rows.length > pageSize ? JSON.stringify([last.saved_at, last.name]) : null };
+    const nextCursors = Array.from({ length: nextPageCount(rows.length, pageSize) }, (_, index) => {
+      const last = rows[(index + 1) * pageSize - 1];
+      return JSON.stringify([last.saved_at, last.name]);
+    });
+    return { items, nextCursor: nextCursors[0] ?? null, nextCursors };
   });
 }
