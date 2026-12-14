@@ -5,7 +5,6 @@ import "@fontsource/vazirmatn/600.css";
 import "@fontsource/vazirmatn/700.css";
 import "@fontsource/vazirmatn/800.css";
 import "./globals.css";
-import { CartProvider } from "@/components/cart-context";
 
 const storeIcon = { url: "/apple-icon.png", type: "image/png", sizes: "180x180" };
 
@@ -16,5 +15,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="fa" dir="rtl"><body><CartProvider>{children}</CartProvider></body></html>;
+  return <html lang="fa" dir="rtl"><body>{children}</body></html>;
 }

@@ -19,6 +19,7 @@ import { categorySpecifications, missingSpecifications, productSearchMetadata } 
 import { initiate, recheck, resumePayment, verify } from "../lib/payment";
 import { torobpayStatus } from "../lib/torobpay";
 import { rules, saveRule } from "../lib/shipping";
+import { cartSnapshotSchema, saveCartSnapshot, shoppingCartPage } from "../lib/shopping-carts";
 
 const testUrl = process.env.TEST_DATABASE_URL;
 if (!testUrl) throw new Error("TEST_DATABASE_URL must point to a PostgreSQL database for tests.");
@@ -47,6 +48,32 @@ const baseOffer = { price:100000,weight:150,stock:1,sku:"",image:"",active:true,
 const baseRule = { id:"",name:"ارسال معمولی",priority:100,fee:20000,provinces:[],categories:[],
   minQuantity:null,maxQuantity:null,minWeight:null,maxWeight:null,minSubtotal:null,maxSubtotal:null };
 const baseProduct = { title:"کالای آزمایشی",description:"",image:"",kind:"simple",status:"published",attributes:[] };
+
+test("سبد مهمان با ورود مشتری شناسایی می‌شود و تغییر قدیمی سبد خالی را برنمی‌گرداند", async () => {
+  const customerId = randomUUID();
+  const mobile = "09123333333";
+  await db().query("INSERT INTO customers(id,mobile) VALUES ($1,$2)", [customerId, mobile]);
+  const productId = await saveProduct({ ...baseProduct, categoryId:"", offers:[{
+    ...baseOffer, id:randomUUID(), sku:randomUUID(), salePrice:80000,
+  }] });
+  const offer = (await product(productId)).offers[0];
+  const guest = { id:randomUUID().replaceAll("-", ""), customerId:null, revision:1,
+    items:[{ id:offer.id, quantity:2 }, { id:randomUUID(), quantity:1 }] };
+  assert.equal(cartSnapshotSchema.safeParse({ ...guest, items:[guest.items[0], guest.items[0]] }).success, false);
+  await saveCartSnapshot(guest);
+  let [cart] = (await shoppingCartPage(1)).items;
+  assert.equal(cart.mobile, null);
+  assert.deepEqual(cart.items, [{ id:offer.id, quantity:2, productId, title:baseProduct.title,
+    price:80000, purchasable:false, variant:"" }]);
+
+  await saveCartSnapshot({ ...guest, customerId });
+  await saveCartSnapshot(guest);
+  [cart] = (await shoppingCartPage(1)).items;
+  assert.equal(cart.mobile, mobile);
+  await saveCartSnapshot({ ...guest, customerId, revision:2, items:[] });
+  await saveCartSnapshot(guest);
+  assert.deepEqual((await shoppingCartPage(1)).items, []);
+});
 
 test("تنظیمات سئوی کالا و دسته ذخیره می‌شوند و با فراخوانی قدیمی پاک نمی‌شوند", async () => {
   const category = `ماگ ${randomUUID()}`;

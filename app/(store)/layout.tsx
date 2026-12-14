@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CartProvider } from "@/components/cart-context";
 import { StoreHeader,StoreFooter } from "@/components/store-shell";
 import { categories } from "@/lib/catalog";
 import { defaultStoreDescription, defaultStoreTitle, storeName } from "@/lib/store-settings";
@@ -15,5 +16,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
-  return <div className="store-layout"><StoreHeader groups={await categories()}/>{children}<StoreFooter/></div>;
+  return <CartProvider><div className="store-layout"><StoreHeader groups={await categories()}/>{children}<StoreFooter/></div></CartProvider>;
 }

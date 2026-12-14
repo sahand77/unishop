@@ -211,5 +211,17 @@ export async function migrate() {
       ALTER TABLE categories ADD COLUMN seo_specs TEXT NOT NULL DEFAULT '';
       INSERT INTO schema_migrations VALUES (22);
     `);
+    if (!versions.has(23)) await client.query(`
+      CREATE TABLE shopping_carts (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+        revision BIGINT NOT NULL,
+        items JSONB NOT NULL,
+        updated TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+      );
+      CREATE INDEX shopping_carts_nonempty_updated ON shopping_carts (updated DESC, id DESC)
+        WHERE jsonb_array_length(items) > 0;
+      INSERT INTO schema_migrations VALUES (23);
+    `);
   });
 }
