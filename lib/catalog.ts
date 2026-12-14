@@ -78,15 +78,16 @@ export function parseProductPage(value: string | string[] | undefined) {
   return page > 0 && page <= Math.floor(Number.MAX_SAFE_INTEGER / productsPerPage) ? page : 1;
 }
 
-export async function productPage(page: number, publicOnly = false, category = "", search = "") {
+export async function productPage(page: number, publicOnly = false, category = "", search = "", status?: Product["status"]) {
   const { rows } = await db().query<ProductRow>(`WITH RECURSIVE category_branch(id) AS (
       SELECT id FROM categories WHERE id=$2
       UNION SELECT c.id FROM categories c JOIN category_branch b ON c.parent_id=b.id
     ) ${productSelect}
     WHERE (NOT $1::boolean OR p.status='published') AND ($2='' OR p.category_id IN (SELECT id FROM category_branch))
       AND ($3='' OR strpos(translate(lower(p.title),'كي','کی'),translate(lower($3),'كي','کی')) > 0)
+      AND ($6::text IS NULL OR p.status=$6)
     ORDER BY ($1::boolean AND ${productAvailable}) DESC, p.updated DESC, p.sequence DESC, p.id
-    LIMIT $4 OFFSET $5`,[publicOnly,category,search,productsPerPage + 1,(page - 1) * productsPerPage]);
+    LIMIT $4 OFFSET $5`,[publicOnly,category,search,productsPerPage + 1,(page - 1) * productsPerPage,status ?? null]);
   return { items: rows.slice(0,productsPerPage).map(hydrate), hasNext: rows.length > productsPerPage };
 }
 

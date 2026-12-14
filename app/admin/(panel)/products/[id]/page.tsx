@@ -12,7 +12,8 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
   const item = id === "new" ? undefined : await product(id);
   if (id !== "new" && !item) notFound();
   const [groups, name] = await Promise.all([categories({ includeSeoSpecs:true }),storeName()]);
-  return <div className="flow"><nav className="breadcrumbs" aria-label="مسیر صفحه"><Link href="/admin/products">کالاها</Link><span>{item ? "ویرایش کالا" : "کالای جدید"}</span></nav>
+  const listHref = item?.status === "draft" ? "/admin/products?status=draft" : "/admin/products";
+  return <div className="flow"><nav className="breadcrumbs" aria-label="مسیر صفحه"><Link href={listHref}>کالاها</Link><span>{item ? "ویرایش کالا" : "کالای جدید"}</span></nav>
     <h1>{item?.title || "افزودن کالا"}</h1><ProductForm key={id} initial={item} categories={groups}
       storeName={name} storeUrl={publicUrl("/")}/></div>;
 }

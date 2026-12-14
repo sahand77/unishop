@@ -285,6 +285,14 @@ test("صفحه‌بندی کالا پس از اعمال فیلترها و اول
     assert.equal(second.hasNext,false);
     assert.deepEqual(await productPage(3,true,category,"کالای"),{ items:[],hasNext:false });
     assert.equal((await productPage(1,false,category,"کالای")).items[0].status,"draft");
+    const published = await productPage(1,false,category,"کالای","published");
+    assert.equal(published.hasNext,true);
+    assert.deepEqual(published.items.map(item => item.id),
+      [13,12,11,10,9,8,7,6,5,4,3,2].map(n => `${category}-${n}`));
+    const drafts = await productPage(1,false,category,"کالای","draft");
+    assert.equal(drafts.hasNext,false);
+    assert.deepEqual(drafts.items.map(item => item.id),[`${category}-14`]);
+    assert.deepEqual(await productPage(1,false,category,"عنوان دیگر","draft"),{ items:[],hasNext:false });
   } finally {
     await db().query("DELETE FROM offers WHERE product_id=ANY($1::text[])",[result.rows.map(row => row.id)]);
     await db().query("DELETE FROM products WHERE id=ANY($1::text[])",[result.rows.map(row => row.id)]);

@@ -179,7 +179,7 @@ input[type=checkbox] { accent-color:var(--primary); width:17px; height:17px; }
 .checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:6px; }
 
 .admin-shell { display:grid; grid-template-columns:226px minmax(0,1fr); min-height:100vh; }
-.admin-product-search { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.admin-product-sections,.admin-product-search { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .admin-product-search input { flex:0 1 320px; }
 .form-grid.bulk-price-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr)); }
 .bulk-price-submit { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }

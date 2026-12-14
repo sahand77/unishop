@@ -8,7 +8,7 @@ import { AmountInput } from "./amount-input";
 import { ProductImage } from "./product-image";
 import { ProductPrice } from "./product-price";
 
-type ProductRow = Pick<Product, "id" | "title" | "image" | "kind" | "status"> & {
+type ProductRow = Pick<Product, "id" | "title" | "image" | "kind"> & {
   category: string;
   offer?: Pick<Offer, "price" | "salePrice">;
   from: boolean;
@@ -72,7 +72,7 @@ export function AdminProductPrices({ items }: { items: ProductRow[] }) {
             <th><input type="checkbox" aria-label="انتخاب همهٔ کالاهای قیمت‌دار این صفحه"
               ref={input => { if (input) input.indeterminate = selected.length > 0 && !allSelected; }}
               checked={allSelected} disabled={!eligible.length} onChange={() => setSelected(allSelected ? [] : eligible)}/></th>
-            <th>کالا</th><th>نوع</th><th>دسته</th><th>قیمت</th><th>وضعیت</th><th>عملیات</th>
+            <th>کالا</th><th>نوع</th><th>دسته</th><th>قیمت</th><th>عملیات</th>
           </tr></thead>
           <tbody>{items.map(item => <tr key={item.id}>
             <td><input type="checkbox" name="productId" value={item.id} aria-label={`انتخاب ${item.title}`}
@@ -85,9 +85,6 @@ export function AdminProductPrices({ items }: { items: ProductRow[] }) {
             <td>{item.kind === "simple" ? "ساده" : "متغیر"}</td>
             <td>{item.category}</td>
             <td><ProductPrice offer={item.offer} from={item.from} empty="بدون قیمت"/></td>
-            <td><span className={`badge ${item.status === "published" ? "paid" : "pending"}`}>
-              {item.status === "published" ? "منتشر شده" : "پیش‌نویس"}
-            </span></td>
             <td><Link href={`/admin/products/${item.id}`}>ویرایش</Link></td>
           </tr>)}</tbody>
         </table>
