@@ -14,9 +14,12 @@ export async function uploadMedia(file: File): Promise<ProductMedia> {
   const response = await fetch("/api/uploads",{
     method:"POST", headers:{ "Content-Type":"application/octet-stream" }, body:file,
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "بارگذاری فایل انجام نشد.");
-  return result;
+  if (response.status === 413) throw new Error("حجم فایل از سقف مجاز آپلود بیشتر است.");
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error || "بارگذاری فایل انجام نشد.");
+  }
+  return response.json();
 }
 
 export function MediaLibrary({ selected, imagesOnly = false, onSelect, onBusy, onClose }: {

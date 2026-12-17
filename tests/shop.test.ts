@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -20,6 +21,10 @@ import { initiate, recheck, resumePayment, verify } from "../lib/payment";
 import { torobpayStatus } from "../lib/torobpay";
 import { rules, saveRule } from "../lib/shipping";
 import { cartSnapshotSchema, saveCartSnapshot, shoppingCartPage } from "../lib/shopping-carts";
+import { POST as upload } from "../app/api/uploads/route";
+import { GET as readUpload } from "../app/uploads/[file]/route";
+import { uploadMedia } from "../components/media-library";
+import { NextRequest } from "next/server";
 
 const testUrl = process.env.TEST_DATABASE_URL;
 if (!testUrl) throw new Error("TEST_DATABASE_URL must point to a PostgreSQL database for tests.");
@@ -172,6 +177,65 @@ test("رسانهٔ باسلام بین کالاها دوباره استفاده 
     else process.env.UNISHOP_DATA_DIR = previousDir;
     await rm(directory,{ recursive:true,force:true });
   }
+});
+
+test("ویدئوی ۴۱ مگابایتی از پنل آپلود می‌شود و در گالری محصول ذخیره می‌شود", async t => {
+  const origin = "http://127.0.0.1:3000";
+  const adminId = randomUUID();
+  const token = randomUUID();
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  await db().query("INSERT INTO admins (id,username,password) VALUES ($1,$1,'')", [adminId]);
+  await db().query("INSERT INTO sessions (token,admin_id,expires) VALUES ($1,$2,$3)",
+    [tokenHash,adminId,Date.now()+60_000]);
+
+  const directory = await mkdtemp(join(tmpdir(),"unishop-video-upload-"));
+  const previousDir = process.env.UNISHOP_DATA_DIR;
+  process.env.UNISHOP_DATA_DIR = directory;
+  t.after(async () => {
+    if (previousDir === undefined) delete process.env.UNISHOP_DATA_DIR;
+    else process.env.UNISHOP_DATA_DIR = previousDir;
+    await rm(directory,{ recursive:true,force:true });
+  });
+
+  const sample = await readFile(join("public","demo","sadena-wool.mp4"));
+  // Pad the playable MP4 with a free-space box instead of storing a large fixture.
+  const padding = Buffer.alloc(41 * 1024 * 1024 - sample.length);
+  padding.writeUInt32BE(padding.length);
+  padding.write("free",4,"ascii");
+  const file = new File([sample,padding],"product.mp4",{ type:"video/mp4" });
+
+  const nextHeaders = createRequire(__filename)("next/headers") as typeof import("next/headers");
+  t.mock.method(globalThis,"fetch",async (path: string, init: RequestInit) => {
+    const request = new NextRequest(new Request(new URL(path,origin),init));
+    request.headers.set("Origin",origin);
+    request.cookies.set("unishop-admin",token);
+    t.mock.method(nextHeaders,"cookies",async () => request.cookies);
+    return upload(request);
+  });
+  const media = await uploadMedia(file);
+  assert.equal(media.kind,"video");
+  assert.match(media.url,/^\/uploads\/[a-f0-9-]{36}\.mp4$/);
+
+  const id = await saveProduct({
+    ...baseProduct,categoryId:"",gallery:[media],offers:[{ ...baseOffer,id:randomUUID(),sku:randomUUID() }],
+  });
+  assert.deepEqual((await product(id,true))!.gallery,[media]);
+
+  const name = media.url.split("/").at(-1)!;
+  const request = new Request(`${origin}${media.url}`,{ headers:{ Range:"bytes=0-63" } });
+  const response = await readUpload(request,{ params:Promise.resolve({ file:name }) });
+  assert.equal(response.status,206);
+  assert.equal(response.headers.get("content-type"),"video/mp4");
+  assert.equal(response.headers.get("content-range"),`bytes 0-63/${file.size}`);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),sample.subarray(0,64));
+});
+
+test("پنل برای پاسخ HTML با وضعیت ۴۱۳ پیام حجم فایل را نمایش می‌دهد", async t => {
+  t.mock.method(globalThis,"fetch",async () => new Response("<h1>413 Request Entity Too Large</h1>",{
+    status:413,headers:{ "Content-Type":"text/html" },
+  }));
+  const file = new File(["video"],"product.mp4",{ type:"video/mp4" });
+  await assert.rejects(() => uploadMedia(file),{ message:"حجم فایل از سقف مجاز آپلود بیشتر است." });
 });
 
 test("دیتای ساختاریافتهٔ کالای متغیر قیمت، عکس و موجودی هر مدل را از پیشنهاد همان مدل می‌گیرد", async () => {
