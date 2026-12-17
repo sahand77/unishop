@@ -12,8 +12,8 @@ export function discountPercent({ price, salePrice }: OfferPrice) {
     : null;
 }
 
-export function startingPrice(offers: OfferPrice[]) {
-  let offer: OfferPrice | undefined;
+export function startingPrice<T extends OfferPrice>(offers: T[]) {
+  let offer: T | undefined;
   let from = false;
   for (const candidate of offers) {
     if (!offer) {
