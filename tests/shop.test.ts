@@ -877,6 +877,7 @@ test("تأیید پرداخت زیبال به پاسخ درگاه و تطبیق 
   let inquiryStatus = -1;
   let amount = placed.amount;
   let orderId = placed.id;
+  const reference = "012345678901";
   const api = context.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     assert.equal(body.merchant, merchant);
@@ -891,10 +892,10 @@ test("تأیید پرداخت زیبال به پاسخ درگاه و تطبیق 
     assert.equal(body.trackId, trackId);
     if (url === "https://gateway.zibal.ir/v1/verify") {
       if (verifyResult === 100) return Response.json({ result: 100, status: 1, amount, orderId, refNumber: 12345 });
-      return Response.json({ result: verifyResult });
+      return Response.json({ result: verifyResult }, { status: verifyResult === 201 ? 400 : 200 });
     }
     assert.equal(url, "https://gateway.zibal.ir/v1/inquiry");
-    return Response.json({ result: 100, status: inquiryStatus, amount, orderId, refNumber: 12345 });
+    return Response.json({ result: 100, status: inquiryStatus, amount, orderId, refNumber: reference });
   });
 
   const pending = await initiate(placed);
@@ -933,7 +934,7 @@ test("تأیید پرداخت زیبال به پاسخ درگاه و تطبیق 
   }
   assert.equal(api.mock.callCount() - calls, 2);
   assert.equal((await order(placed.id))?.status, "paid");
-  assert.equal((await order(placed.id))?.reference, "12345");
+  assert.equal((await order(placed.id))?.reference, reference);
   assert.equal((await product(id))?.offers[0].stock, 1);
 });
 

@@ -12,7 +12,7 @@ const responseSchema = z.object({
   status: z.int().nullish(),
   amount: z.int().nonnegative().nullish(),
   orderId: z.string().nullish(),
-  refNumber: z.int().nonnegative().nullish(),
+  refNumber: z.union([z.int().nonnegative(), z.string().regex(/^\d{1,40}$/)]).nullish(),
 });
 
 export const zibalMerchant = z.string().trim().regex(/^[!-~]{1,256}$/).refine(value => value.toLowerCase() !== "zibal");
@@ -90,15 +90,16 @@ export function verifyZibal(item: Order) {
       if (!current.merchant_id) return review;
       const merchant = await decryptIntegrationSecret(current.merchant_id);
       const trackId = trackIdSchema.parse(Number(current.authority));
-      let result = await call("verify", merchant, { trackId });
-      // Verify may return 201 without transaction details, or 202 while payment is still pending.
-      if (result.result === 201 || result.result === 202) result = await call("inquiry", merchant, { trackId });
+      let result = await call("verify", merchant, { trackId }).catch(() => undefined);
+      // Inquiry can recover the verified transaction even if Verify returned an HTTP error.
+      if (!result || result.result === 201 || result.result === 202) result = await call("inquiry", merchant, { trackId });
       if (result.result !== 100) return review;
       if (result.amount !== current.amount || result.orderId !== current.id) {
         return { status: "review", note: "مبلغ یا شناسهٔ سفارش با پاسخ زیبال مطابقت ندارد." };
       }
       if (result.status === 1) {
-        return { status: "paid", note: "پرداخت زیبال تأیید شد.", reference: String(result.refNumber || trackId) };
+        const reference = String(result.refNumber ?? "");
+        return { status: "paid", note: "پرداخت زیبال تأیید شد.", reference: /[1-9]/.test(reference) ? reference : String(trackId) };
       }
       if (result.status === -1) return { status: "pending", note: "زیبال در انتظار پرداخت است." };
       if (result.status != null && failedStatuses.has(result.status)) {
