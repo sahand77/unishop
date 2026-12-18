@@ -3,14 +3,14 @@ import { AmountInput } from "./amount-input";
 import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Save, Sparkles, Trash2, Video, X } from "lucide-react";
-import { previewBasalam, putCategory, putDigipaySettings, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreIdentity, putTorobpaySettings, signIn } from "@/app/actions";
+import { previewBasalam, putCategory, putDigipaySettings, putHomeSeo, putIntegration, putProduct, putStoreEnamad, putStoreFooter, putStoreIdentity, putTorobpaySettings, putZibalSettings, signIn } from "@/app/actions";
 import { checkProductSearchTitle, suggestProductText } from "@/app/product-seo-actions";
 import { categoryOptions, categoryPath } from "@/lib/category-tree";
 import { digits } from "@/lib/contact";
 import { enamadCodeLimit } from "@/lib/enamad";
 import { discountPercent } from "@/lib/product-pricing";
 import { categorySpecifications, missingSpecifications, productSearchMetadata, seoDescriptionLimit, seoTitleLimit } from "@/lib/product-seo";
-import type { CredentialSource, Integration } from "@/lib/integration-settings";
+import type { CredentialSource } from "@/lib/integration-settings";
 import { fa, purchaseTypes, selectionKey, type Attribute, type Category, type Offer, type Product, type PurchaseType } from "@/lib/shared";
 import { offerMedia, type ProductMedia } from "@/lib/product-media";
 import type { StoreFooterSettings } from "@/lib/store-settings";
@@ -72,18 +72,43 @@ const credentialStatus: Record<CredentialSource, string> = {
   missing: "هنوز تنظیم نشده است.",
 };
 
-export function IntegrationForm({ integration, source }: { integration: Integration; source: CredentialSource }) {
+export function IntegrationForm({ integration, source, enabled }: { source: CredentialSource } & (
+  { integration: "zarinpal"; enabled: boolean } | { integration: "sms"; enabled?: never }
+)) {
   const [feedback, action, pending] = useActionState(putIntegration.bind(null, integration), { text: "" });
   const payment = integration === "zarinpal";
   return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow">
     <p>وضعیت فعلی — {credentialStatus[source]}</p>
     <label>{payment ? "شناسهٔ پذیرنده (Merchant ID)" : "کلید API پیامک"}
       <input name="credential" type="password" autoComplete="new-password" spellCheck={false} dir="ltr"
-        required maxLength={payment ? 36 : 512} disabled={pending}/>
+        required={!payment} maxLength={payment ? 36 : 512} disabled={pending}/>
     </label>
+    {payment && <>
+      {source !== "missing" && <p>برای حفظ شناسهٔ فعلی، این فیلد را خالی بگذارید.</p>}
+      <label><input key={String(enabled)} name="enabled" type="checkbox" defaultChecked={enabled} disabled={pending}/>
+        نمایش زرین‌پال در ثبت سفارش</label>
+    </>}
     <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">
-      {payment ? "ذخیرهٔ شناسهٔ پذیرنده" : "ذخیرهٔ کلید پیامک"}
+      {payment ? "ذخیرهٔ تنظیمات زرین‌پال" : "ذخیرهٔ کلید پیامک"}
     </PendingSubmitButton>
+    {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
+      role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+  </SettingsForm>;
+}
+
+export function ZibalSettingsForm({ source, enabled }: { source: CredentialSource; enabled: boolean }) {
+  const [feedback, action, pending] = useActionState(putZibalSettings, { text: "" });
+  return <SettingsForm action={action} feedback={feedback} pending={pending} className="flow">
+    <p>وضعیت فعلی — {credentialStatus[source]}</p>
+    <fieldset className="flow" disabled={pending}>
+      <label>کد پذیرنده (Merchant ID)
+        <input name="merchant" type="password" autoComplete="new-password" dir="ltr"
+          required={source === "missing"} maxLength={256} spellCheck={false}/>
+      </label>
+      {source === "panel" && <p>برای حفظ کد فعلی، این فیلد را خالی بگذارید.</p>}
+      <label><input key={String(enabled)} name="enabled" type="checkbox" defaultChecked={enabled}/> نمایش زیبال در ثبت سفارش</label>
+    </fieldset>
+    <PendingSubmitButton className="button primary" pendingLabel="در حال ذخیره…">ذخیرهٔ تنظیمات زیبال</PendingSubmitButton>
     {feedback.text && <p className={feedback.error ? "notice error" : "notice"}
       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
   </SettingsForm>;

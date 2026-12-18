@@ -21,7 +21,8 @@ export type { Customer } from "./recipient";
 import type { Customer } from "./recipient";
 export type Status = keyof typeof paymentLabels;
 export type Mode = "sandbox" | "live" | "simulator";
-export type PaymentProvider = "zarinpal" | "digipay" | "torobpay";
+export const paymentProviderSchema = z.enum(["zarinpal", "digipay", "torobpay", "zibal"]);
+export type PaymentProvider = z.infer<typeof paymentProviderSchema>;
 type QuoteRow = {
   id: string; title: string; price: number; weight: number; image: string; available: number;
   category: string | null; attributes: string; options: string;
@@ -136,7 +137,7 @@ export function reopenPayment(id: string) {
 }
 
 export function canCancelOrder(item: Order) {
-  if (item.payment_provider === "torobpay" && item.authority && item.status !== "failed") return false;
+  if ((item.payment_provider === "torobpay" || item.payment_provider === "zibal") && item.authority && item.status !== "failed") return false;
   return item.fulfillment_status === "awaiting_confirmation" && ["pending", "review", "failed"].includes(item.status);
 }
 

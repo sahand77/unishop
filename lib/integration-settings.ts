@@ -6,7 +6,7 @@ import { db } from "./db";
 import { dataDir } from "./uploads";
 
 export type Integration = "zarinpal" | "sms";
-type StoredIntegration = Integration | "digipay" | "torobpay";
+type StoredIntegration = Integration | "digipay" | "torobpay" | "zibal";
 export type CredentialSource = "panel" | "environment" | "missing";
 
 function environmentCredential(integration: StoredIntegration) {
@@ -72,6 +72,22 @@ export async function saveCredential(integration: StoredIntegration, credential:
     INSERT INTO store_settings (key, value) VALUES ($1, $2)
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
   `, [`integration_${integration}`, value]);
+}
+
+export async function isZarinpalEnabled() {
+  const { rows: [setting] } = await db().query<{ value: string }>(
+    "SELECT value FROM store_settings WHERE key = 'integration_zarinpal_enabled'",
+  );
+  return setting?.value !== "false";
+}
+
+export async function saveZarinpalSettings(enabled: boolean, merchant?: string) {
+  await db().query(`
+    INSERT INTO store_settings (key, value)
+    SELECT key, value FROM (VALUES ('integration_zarinpal_enabled', $1::text), ('integration_zarinpal', $2::text)) AS settings(key, value)
+    WHERE value IS NOT NULL
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+  `, [String(enabled), merchant ?? null]);
 }
 
 export async function encryptIntegrationSecret(credential: string) {

@@ -223,5 +223,11 @@ export async function migrate() {
         WHERE jsonb_array_length(items) > 0;
       INSERT INTO schema_migrations VALUES (23);
     `);
+    if (!versions.has(24)) await client.query(`
+      ALTER TABLE orders DROP CONSTRAINT orders_payment_provider_check;
+      ALTER TABLE orders ADD CONSTRAINT orders_payment_provider_check
+        CHECK (payment_provider IN ('zarinpal','digipay','torobpay','zibal'));
+      INSERT INTO schema_migrations VALUES (24);
+    `);
   });
 }

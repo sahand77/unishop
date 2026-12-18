@@ -7,14 +7,15 @@ import { basalamDraft, basalamId, productReels } from "@/lib/basalam";
 import { currentCustomer } from "@/lib/customer-auth";
 import { login, logout, requireAdmin } from "@/lib/auth";
 import { changeProductPrices, saveCategory, saveProduct } from "@/lib/catalog";
-import { cancelOrder, cartAvailability, customerSchema, order, quote, createOrder } from "@/lib/checkout";
+import { cancelOrder, cartAvailability, customerSchema, order, paymentProviderSchema, quote, createOrder } from "@/lib/checkout";
 import { db } from "@/lib/db";
 import { saveDiscount, suggestDiscountCode, type DiscountDraft } from "@/lib/discounts";
 import { parseEnamadEmbed } from "@/lib/enamad";
-import { readCredential, saveCredential, type Integration } from "@/lib/integration-settings";
+import { isZarinpalEnabled, readCredential, saveCredential, saveZarinpalSettings, type Integration } from "@/lib/integration-settings";
 import { gatewayLink, initiate, paymentMode, recheck, resumePayment, verify, validateGateway } from "@/lib/payment";
 import { digipayStatus, reportDigipayDelivery } from "@/lib/digipay";
 import { torobpayCredentials, torobpayStatus } from "@/lib/torobpay";
+import { readZibalSettings, zibalMerchant, zibalStatus } from "@/lib/zibal";
 import { saveRule } from "@/lib/shipping";
 import { homeSeoTag, saveHomeSeo, saveStoreEnamad, saveStoreFooter, saveStoreIdentity, storeEnamadTag, storeFooterSchema, storeFooterTag, storeNameTag } from "@/lib/store-settings";
 import { customerPaymentLabels, fa, type Quote } from "@/lib/shared";
@@ -114,18 +115,20 @@ export async function putIntegration(integration: Integration, _previous: { text
   if (integration !== "zarinpal" && integration !== "sms") return { text: "سرویس معتبر نیست.", error: true };
   const raw = form.get("credential");
   const value = typeof raw === "string" ? raw.trim() : "";
-  if (integration === "zarinpal" && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) {
+  if (integration === "zarinpal" && value && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) {
     return { text: "شناسهٔ پذیرندهٔ زرین‌پال را با قالب UUID وارد کنید.", error: true };
   }
   if (integration === "sms" && !/^[!-~]{1,512}$/.test(value)) {
     return { text: "کلید API پنل پیامک را وارد کنید. کلید نباید فاصله داشته باشد.", error: true };
   }
   try {
-    await saveCredential(integration, value);
+    if (integration === "zarinpal") await saveZarinpalSettings(form.get("enabled") === "on", value || undefined);
+    else await saveCredential(integration, value);
   } catch {
     return { text: "تنظیمات سرویس ذخیره نشد. دوباره تلاش کنید.", error: true };
   }
   revalidatePath(integration === "sms" ? "/admin/settings/sms" : "/admin/settings/payments");
+  if (integration === "zarinpal") revalidatePath("/checkout");
   return { text: "تنظیمات سرویس ذخیره شد." };
 }
 
@@ -169,6 +172,22 @@ export async function putTorobpaySettings(_previous: { text: string; error?: boo
   revalidatePath("/admin/settings/payments");
   revalidatePath("/checkout");
   return { text: "تنظیمات ترب‌پی ذخیره شد." };
+}
+
+export async function putZibalSettings(_previous: { text: string; error?: boolean }, form: FormData) {
+  await requireAdmin();
+  const submitted = form.get("merchant");
+  try {
+    const entered = typeof submitted === "string" ? submitted.trim() : "";
+    const merchant = zibalMerchant.safeParse(entered || (await readZibalSettings())?.merchant);
+    if (!merchant.success) return { text: "کد پذیرندهٔ واقعی زیبال را وارد کنید.", error: true };
+    await saveCredential("zibal", JSON.stringify({ merchant: merchant.data, enabled: form.get("enabled") === "on" }));
+  } catch {
+    return { text: "تنظیمات زیبال ذخیره نشد. دوباره تلاش کنید.", error: true };
+  }
+  revalidatePath("/admin/settings/payments");
+  revalidatePath("/checkout");
+  return { text: "تنظیمات زیبال ذخیره شد." };
 }
 
 export async function putCategory(_previous: { text: string; error?: boolean }, form: FormData) {
@@ -316,6 +335,11 @@ const displayed = z.object({
   discount: z.object({ code: z.string().max(32), amount: z.number().int().nonnegative() }).optional(),
 });
 type CheckoutResult = { url: string; orderId: string } | { changed: Quote } | { error: string };
+const optionalGateways = {
+  digipay: { label: "دیجی‌پی", availability: digipayStatus },
+  torobpay: { label: "ترب‌پی", availability: torobpayStatus },
+  zibal: { label: "زیبال", availability: zibalStatus },
+};
 
 export async function checkout(input: {
   lines: unknown; customer: unknown; attempt: string; shown: unknown; discountCode?: unknown; provider?: unknown;
@@ -326,18 +350,20 @@ export async function checkout(input: {
   if (!shown.success) return { error: "مبلغ سفارش معتبر نیست. هزینهٔ ارسال را دوباره محاسبه کنید." };
   if (!z.uuid().safeParse(input.attempt).success) return { error: "شناسهٔ ثبت سفارش معتبر نیست." };
   try {
-    if (input.provider !== undefined && input.provider !== "zarinpal" && input.provider !== "digipay" && input.provider !== "torobpay") {
-      return { error: "روش پرداخت معتبر نیست." };
-    }
-    const provider = shown.data.total > 0 ? input.provider ?? "zarinpal" : "zarinpal";
+    const chosen = paymentProviderSchema.optional().safeParse(input.provider);
+    if (!chosen.success) return { error: "روش پرداخت معتبر نیست." };
+    const provider = shown.data.total > 0 ? chosen.data ?? "zarinpal" : "zarinpal";
     const mode = provider === "zarinpal" ? paymentMode() : "live";
     if (provider !== "zarinpal") {
-      const label = provider === "digipay" ? "دیجی‌پی" : "ترب‌پی";
-      const status = await (provider === "digipay" ? digipayStatus() : torobpayStatus());
+      const { label, availability } = optionalGateways[provider];
+      const status = await availability();
       if (status === "disabled") return { error: `درگاه ${label} فعال نیست.` };
       if (status === "requires_https") return { error: `پرداخت ${label} به نشانی HTTPS فروشگاه نیاز دارد.` };
     }
-    if (provider === "zarinpal" && shown.data.total > 0) await validateGateway(mode);
+    if (provider === "zarinpal" && shown.data.total > 0) {
+      if (!await isZarinpalEnabled()) return { error: "درگاه زرین‌پال غیرفعال است. روش پرداخت دیگری انتخاب کنید." };
+      await validateGateway(mode);
+    }
     const result = await createOrder({ customerId: (await currentCustomer())?.id, lines: input.lines, customer: customer.data,
       shown: shown.data, attempt: input.attempt, mode, provider, discountCode: input.discountCode });
     if (result.changed) return { changed: result.changed };
@@ -362,7 +388,8 @@ export async function customerPayment(id: string, token: string | null, _previou
     return "سفارش لغو شد.";
   }
   if (action !== "check" && action !== "pay") return "عملیات معتبر نیست.";
-  if (action === "pay" && item.payment_provider !== "zarinpal" && item.status === "failed") redirect("/checkout");
+  if (action === "pay" && item.status === "failed" && (item.payment_provider === "digipay" || item.payment_provider === "torobpay"
+    || (item.payment_provider === "zarinpal" && !await isZarinpalEnabled()))) redirect("/checkout");
   let result;
   try {
     result = action === "pay" ? await resumePayment(item) : await verify(item);
@@ -372,6 +399,6 @@ export async function customerPayment(id: string, token: string | null, _previou
   revalidatePath("/account");
   revalidatePath(`/orders/${id}`);
   if (action === "pay" && result.authority && (result.status === "pending"
-    || (result.status === "review" && result.payment_provider !== "torobpay"))) redirect(gatewayLink(result));
+    || (result.status === "review" && (result.payment_provider === "zarinpal" || result.payment_provider === "digipay")))) redirect(gatewayLink(result));
   return `وضعیت پرداخت: ${customerPaymentLabels[result.status]}. ${result.message || ""}`;
 }

@@ -135,14 +135,16 @@ const digits = (value: string) => value.replace(/[۰-۹]/g,(char) => String(char
 
 const paymentOptions = [
   { id: "zarinpal", name: "زرین‌پال", description: "پرداخت یکجا", Icon: CreditCard },
+  { id: "zibal", name: "زیبال", description: "پرداخت یکجا", Icon: CreditCard },
   { id: "digipay", name: "دیجی‌پی", description: "خرید اقساطی", Icon: CalendarDays },
   { id: "torobpay", name: "ترب‌پی", description: "خرید اقساطی", Icon: CalendarDays },
 ] as const;
 
-export function CheckoutScreen({ saved, customerId, digipay, torobpay }: {
-  saved: import("@/lib/profile").SavedAddress[]; customerId: string | null;
+export function CheckoutScreen({ saved, customerId, zarinpalEnabled, digipay, torobpay, zibal }: {
+  saved: import("@/lib/profile").SavedAddress[]; customerId: string | null; zarinpalEnabled: boolean;
   digipay: Awaited<ReturnType<typeof import("@/lib/digipay").digipayStatus>>;
   torobpay: Awaited<ReturnType<typeof import("@/lib/torobpay").torobpayStatus>>;
+  zibal: Awaited<ReturnType<typeof import("@/lib/zibal").zibalStatus>>;
 }) {
   const { items, ready } = useCart();
   const draftKey = checkoutDraftKey(customerId);
@@ -159,8 +161,8 @@ export function CheckoutScreen({ saved, customerId, digipay, torobpay }: {
   const busy = pending || redirecting;
   const [attempt,setAttempt] = useState("");
   const [provider, setProvider] = useState<PaymentProvider>("zarinpal");
-  const availability = { zarinpal: "ready", digipay, torobpay };
-  const selectedProvider = availability[provider] === "ready" ? provider : "zarinpal";
+  const availability = { zarinpal: zarinpalEnabled ? "ready" : "disabled", digipay, torobpay, zibal };
+  const selectedProvider = availability[provider] === "ready" ? provider : paymentOptions.find(({ id }) => availability[id] === "ready")?.id;
   const visiblePaymentOptions = paymentOptions.filter(({ id }) => availability[id] !== "disabled");
   const insecurePaymentOptions = visiblePaymentOptions.filter(({ id }) => availability[id] === "requires_https");
   const lines = items.map(({ id,quantity }) => ({ id,quantity }));
@@ -171,6 +173,7 @@ export function CheckoutScreen({ saved, customerId, digipay, torobpay }: {
   const pricingKey = destinationKey ? JSON.stringify([destinationKey,appliedCode,quoteRetry]) : "";
   const currentPricing = priced?.key === pricingKey ? priced : undefined;
   const pricing = currentPricing?.quote;
+  const paymentUnavailable = !!pricing && pricing.total > 0 && !selectedProvider;
   const calculating = !!pricingKey && !currentPricing;
   const shipping = pricing?.shipping ?? (shippingEstimate?.key === destinationKey ? shippingEstimate.fee : undefined);
   const estimate = items.reduce((total,item) => total+item.quantity*item.price,0);
@@ -233,7 +236,7 @@ export function CheckoutScreen({ saved, customerId, digipay, torobpay }: {
   }
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !pricing || hasUnappliedCode || !validateRecipient(event)) return;
+    if (busy || !pricing || paymentUnavailable || hasUnappliedCode || !validateRecipient(event)) return;
     setError(""); setNotice("");
     const key = attempt || crypto.randomUUID();
     const draftRevision = draft?.revision;
@@ -285,7 +288,7 @@ export function CheckoutScreen({ saved, customerId, digipay, torobpay }: {
       {pricing?.discount && <p><span>تخفیف <bdi>{pricing.discount.code}</bdi></span><strong>{money(pricing.discount.amount)}</strong></p>}
       {calculating && appliedCode && <div role="status">در حال بررسی کد تخفیف…</div>}
       {pricing && <p className="total"><span>مبلغ پرداخت</span><strong>{money(pricing.total)}</strong></p>}
-      {visiblePaymentOptions.length > 1 && pricing?.total !== 0 && <fieldset className="checkout-payment" disabled={busy}
+      {visiblePaymentOptions.length > (zarinpalEnabled ? 1 : 0) && pricing?.total !== 0 && <fieldset className="checkout-payment" disabled={busy}
         aria-describedby={insecurePaymentOptions.length ? "checkout-payment-availability" : undefined}>
         <legend>روش پرداخت</legend>
         <div className="checkout-payment-options">
@@ -303,11 +306,12 @@ export function CheckoutScreen({ saved, customerId, digipay, torobpay }: {
           برای پرداخت با {insecurePaymentOptions.map(({ name }) => name).join(" و ")} از نسخهٔ امن فروشگاه استفاده کنید.
         </div>}
       </fieldset>}
+      {paymentUnavailable && <p className="notice error" role="alert">در حال حاضر روش پرداخت فعالی در دسترس نیست.</p>}
       {currentPricing?.error && <div className="notice error" role="alert">{currentPricing.error} <button type="button"
         className="button" onClick={() => setQuoteRetry(count => count+1)}>تلاش دوباره</button></div>}
       {error && <div className="notice error" role="alert">{error}</div>}
       {notice && <div className="notice" role="status">{notice}</div>}
-      {pricing && <PendingButton className="button primary" busy={busy} disabled={hasUnappliedCode} type="submit"
+      {pricing && <PendingButton className="button primary" busy={busy} disabled={hasUnappliedCode || paymentUnavailable} type="submit"
             pendingLabel={pricing.total === 0 ? "در حال ثبت سفارش…" : "در حال اتصال به درگاه…"}>
           {pricing.total === 0 ? "ثبت سفارش" : "تأیید و پرداخت"} <ArrowLeft size={17}/>
         </PendingButton>}

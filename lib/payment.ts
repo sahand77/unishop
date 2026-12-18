@@ -2,10 +2,11 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { order, reopenPayment, settle, settlePayment, type Mode, type Order } from "./checkout";
-import { readCredential } from "./integration-settings";
+import { isZarinpalEnabled, readCredential } from "./integration-settings";
 import { readStoreName } from "./store-settings";
 import { startDigipay, verifyDigipay } from "./digipay";
 import { startTorobpay, verifyTorobpay } from "./torobpay";
+import { startZibal, verifyZibal, zibalPaymentUrl } from "./zibal";
 
 export function paymentMode(): Mode {
   const mode = process.env.PAYMENT_MODE || "sandbox";
@@ -42,6 +43,9 @@ export function gatewayLink(item: Order) {
     return (item.status === "pending" && item.payment_redirect) || receiptPath(item);
   }
   if (item.payment_provider === "digipay") return item.payment_redirect ?? receiptPath(item);
+  if (item.payment_provider === "zibal") {
+    return item.status === "pending" && item.authority ? zibalPaymentUrl(item.authority) : receiptPath(item);
+  }
   if (!item.authority) return receiptPath(item);
   if (item.mode === "simulator") return `/payment/simulator/${item.id}?token=${item.secret}`;
   const gateway = item.mode === "sandbox" ? sandbox : "https://payment.zarinpal.com";
@@ -67,9 +71,11 @@ async function call(mode: Mode, merchantId: string | null, endpoint: "request" |
 export async function initiate(item: Order) {
   if (item.payment_provider === "torobpay") return startTorobpay(item);
   if (item.payment_provider === "digipay") return startDigipay(item);
+  if (item.payment_provider === "zibal") return startZibal(item);
   const finish = (status: Order["status"], note: string, reference: string | null = null) =>
     settle(item.id, status, note, reference, item);
   try {
+    if (!await isZarinpalEnabled()) return finish("failed", "درگاه زرین‌پال غیرفعال است.");
     const { callbackOrigin, merchantId } = await validateGateway(item.mode);
     const callback = new URL(callbackPath, callbackOrigin);
     callback.searchParams.set("id",item.id);
@@ -124,7 +130,8 @@ async function inquireLivePayment(item: Order, authority: string) {
 export async function recheck(item: Order) {
   if (item.payment_provider === "torobpay") return verifyTorobpay(item);
   if (item.payment_provider === "digipay") return verifyDigipay(item);
-  if (item.authority) return item.mode === "live" ? inquireLivePayment(item, item.authority) : verify(item);
+  if (item.authority) return item.payment_provider === "zarinpal" && item.mode === "live"
+    ? inquireLivePayment(item, item.authority) : verify(item);
   const now = Date.now();
   const claimed = await db().query(`UPDATE orders SET status='pending',request_started=$1 WHERE id=$2 AND authority IS NULL
     AND (status='review' OR (status='pending' AND request_started<=$3))`,[now,item.id,now-30_000]);
@@ -134,6 +141,7 @@ export async function recheck(item: Order) {
 export async function verify(item: Order, returnedStatus?: string) {
   if (item.payment_provider === "torobpay") return verifyTorobpay(item, returnedStatus);
   if (item.payment_provider === "digipay") return verifyDigipay(item);
+  if (item.payment_provider === "zibal") return verifyZibal(item);
   if (!item.authority) return (await order(item.id))!;
   const authority = item.authority;
   return settlePayment(item, async (current, client) => {

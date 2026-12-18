@@ -1,22 +1,29 @@
 import { SettingsFormBoundary } from "@/components/settings-navigation";
-import { InstallmentSettingsForm, IntegrationForm } from "@/components/admin-forms";
+import { InstallmentSettingsForm, IntegrationForm, ZibalSettingsForm } from "@/components/admin-forms";
 import { requireAdmin } from "@/lib/auth";
 import { digipayStatus } from "@/lib/digipay";
-import { credentialSource } from "@/lib/integration-settings";
+import { credentialSource, isZarinpalEnabled } from "@/lib/integration-settings";
 import { torobpayStatus } from "@/lib/torobpay";
+import { zibalStatus } from "@/lib/zibal";
 
 export default async function PaymentSettings() {
   await requireAdmin();
-  const [zarinpal, digipay, digipayAvailability, torobpay, torobpayAvailability] = await Promise.all([
-    credentialSource("zarinpal"), credentialSource("digipay"), digipayStatus(),
+  const [zarinpal, zarinpalEnabled, digipay, digipayAvailability, torobpay, torobpayAvailability, zibal, zibalAvailability] = await Promise.all([
+    credentialSource("zarinpal"), isZarinpalEnabled(), credentialSource("digipay"), digipayStatus(),
     credentialSource("torobpay"), torobpayStatus(),
+    credentialSource("zibal"), zibalStatus(),
   ]);
   return <>
     <h2>پرداخت</h2>
     <section className="panel flow">
       <h3>درگاه زرین‌پال</h3>
       <p>این شناسه برای پرداخت واقعی استفاده می‌شود.</p>
-      <SettingsFormBoundary><IntegrationForm integration="zarinpal" source={zarinpal}/></SettingsFormBoundary>
+      <SettingsFormBoundary><IntegrationForm integration="zarinpal" source={zarinpal} enabled={zarinpalEnabled}/></SettingsFormBoundary>
+    </section>
+    <section className="panel flow">
+      <h3>درگاه زیبال</h3>
+      {zibalAvailability === "requires_https" && <p>گزینهٔ زیبال فعال است. برای پرداخت، نشانی بازگشت فروشگاه باید HTTPS باشد.</p>}
+      <SettingsFormBoundary><ZibalSettingsForm source={zibal} enabled={zibalAvailability !== "disabled"}/></SettingsFormBoundary>
     </section>
     <section className="panel flow">
       <h3>درگاه اقساطی دیجی‌پی</h3>

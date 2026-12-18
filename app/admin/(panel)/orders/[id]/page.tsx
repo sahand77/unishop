@@ -17,6 +17,8 @@ export default async function OrderDetail({ params, searchParams }: {
   const { customer, quote } = item;
   const feedback = (await searchParams).fulfillment;
   const shipped = item.fulfillment_status === "shipped";
+  const paymentName = { digipay: "دیجی‌پی", torobpay: "ترب‌پی", zibal: "زیبال" };
+  const zarinpalName = { live: "زرین‌پال واقعی", sandbox: "زرین‌پال آزمایشی", simulator: "شبیه‌ساز محلی" };
   return <div className="flow"><nav className="breadcrumbs" aria-label="مسیر صفحه"><Link href="/admin/orders">سفارش‌ها</Link><span>جزئیات</span></nav>
     <header className="section-head"><h1>سفارش <bdi>{item.id.slice(0,8)}</bdi></h1><span className={`badge ${item.fulfillment_status}`}>{fulfillmentLabels[item.fulfillment_status]}</span></header>
     <p>تاریخ ثبت سفارش <OrderDate created={item.created}/></p>
@@ -28,8 +30,7 @@ export default async function OrderDetail({ params, searchParams }: {
       <section className="panel flow"><h2>اطلاعات گیرنده</h2><p>{customer.name} · <bdi>{customer.mobile}</bdi></p>
         <p>{customer.province}، {customer.city}، {customer.address}</p><p>کد پستی <bdi>{customer.postalCode}</bdi></p></section>
       <section className="panel flow"><h2>پرداخت</h2><p>{item.message || paymentLabels[item.status]}</p>
-        <p>درگاه {item.payment_provider === "torobpay" ? "ترب‌پی" : item.payment_provider === "digipay" ? "دیجی‌پی"
-          : item.mode === "live" ? "زرین‌پال واقعی" : item.mode === "sandbox" ? "زرین‌پال آزمایشی" : "شبیه‌ساز محلی"}</p>
+        <p>درگاه {item.payment_provider === "zarinpal" ? zarinpalName[item.mode] : paymentName[item.payment_provider]}</p>
         {item.reference && <p>شمارهٔ پیگیری <bdi>{item.reference}</bdi></p>}
         {(item.status === "review" || item.status === "pending") && <form action={retryPayment.bind(null,item.id)}>
           <PendingSubmitButton className="button" pendingLabel="در حال بررسی پرداخت…">بررسی دوبارهٔ پرداخت</PendingSubmitButton></form>}

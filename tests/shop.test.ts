@@ -12,16 +12,19 @@ import { Pool } from "pg";
 import { addresses, customerOrders } from "../lib/profile";
 import { db, closeDb } from "../lib/db";
 import { saveDiscount, suggestDiscountCode } from "../lib/discounts";
-import { saveCredential } from "../lib/integration-settings";
+import { isZarinpalEnabled, readCredential, saveCredential, saveZarinpalSettings } from "../lib/integration-settings";
 import { digipayStatus, receiveDigipay } from "../lib/digipay";
 import { migrate } from "../lib/migrations";
 import { productStructuredData } from "../lib/product-structured-data";
 import { categorySpecifications, missingSpecifications, productSearchMetadata } from "../lib/product-seo";
-import { initiate, recheck, resumePayment, verify } from "../lib/payment";
+import { gatewayLink, initiate, recheck, resumePayment, verify } from "../lib/payment";
 import { torobpayStatus } from "../lib/torobpay";
+import { zibalMerchant, zibalStatus } from "../lib/zibal";
 import { rules, saveRule } from "../lib/shipping";
 import { cartSnapshotSchema, saveCartSnapshot, shoppingCartPage } from "../lib/shopping-carts";
 import { POST as upload } from "../app/api/uploads/route";
+import { checkout } from "../app/actions";
+import { GET as returnFromZibal } from "../app/payment/zibal/return/route";
 import { GET as readUpload } from "../app/uploads/[file]/route";
 import { uploadMedia } from "../components/media-library";
 import { NextRequest } from "next/server";
@@ -668,12 +671,16 @@ test("قطع ارتباط درگاه و حفظ موجودی پس از لغو ق�
   assert.equal((await order(placed.id))!.fulfillment_status,"canceled");
 });
 
-test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ اولیه تأیید می‌شود", async (context) => {
+test("زرین‌پال پس از غیرفعال‌شدن تراکنش قبلی را با شناسهٔ اولیه تأیید می‌کند", async (context) => {
   const originalAppUrl = process.env.APP_URL;
   process.env.APP_URL = "https://shop.example";
-  context.after(() => { process.env.APP_URL = originalAppUrl; });
+  context.after(async () => {
+    process.env.APP_URL = originalAppUrl;
+    await db().query("DELETE FROM store_settings WHERE key = 'integration_zarinpal_enabled'");
+  });
 
   const merchant = randomUUID();
+  assert.equal(await isZarinpalEnabled(), true);
   await saveCredential("zarinpal", merchant);
   const { lines } = await inventory();
   const shown = await quote(lines, "تهران");
@@ -691,7 +698,16 @@ test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ 
 
   const pending = await initiate(placed);
   assert.equal(pending.authority, "merchant-rotation-test");
-  await saveCredential("zarinpal", randomUUID());
+  const replacement = randomUUID();
+  await saveZarinpalSettings(true, replacement);
+  await saveZarinpalSettings(false);
+  assert.equal(await isZarinpalEnabled(), false);
+  assert.equal(await readCredential("zarinpal"), replacement);
+  const newCheckout = { lines, customer, shown, attempt: randomUUID(), provider: "zarinpal" };
+  assert.deepEqual(await checkout(newCheckout), { error: "درگاه زرین‌پال غیرفعال است. روش پرداخت دیگری انتخاب کنید." });
+  const unstarted = (await createOrder({ ...newCheckout, provider: "zarinpal", mode: "live" })).order!;
+  assert.equal((await initiate(unstarted)).status, "failed");
+  assert.equal((await order(unstarted.id))?.authority, null);
   const verified = verify(pending, "OK");
   await gatewayStarted.promise;
   const canceled = cancelOrder(pending.id, "customer");
@@ -699,6 +715,9 @@ test("پرداخت واقعی پس از تغییر شناسه با شناسهٔ 
   assert.equal((await verified).status, "paid");
   assert.equal(await canceled, false);
   assert.deepEqual(sent, [merchant, merchant]);
+  await saveZarinpalSettings(true);
+  assert.equal(await isZarinpalEnabled(), true);
+  assert.equal(await readCredential("zarinpal"), replacement);
 });
 
 test("دیجی‌پی مبلغ و شناسه را بررسی می‌کند و فقط یک بار موجودی را کم می‌کند", async t => {
@@ -828,6 +847,94 @@ test("ترب‌پی پس از قطع ارتباط در تسویه، پرداخت
   assert.equal((await order(item.id))?.reference, "example-reference");
   assert.equal(settleCalls, 1);
   assert.equal((await product(id))?.offers[0].stock, 0);
+});
+
+test("تأیید پرداخت زیبال به پاسخ درگاه و تطبیق مبلغ و سفارش وابسته است", async context => {
+  const directory = await mkdtemp(join(tmpdir(), "unishop-zibal-"));
+  const { APP_URL, UNISHOP_DATA_DIR } = process.env;
+  process.env.UNISHOP_DATA_DIR = directory;
+  context.after(async () => {
+    process.env.APP_URL = APP_URL;
+    if (UNISHOP_DATA_DIR === undefined) delete process.env.UNISHOP_DATA_DIR;
+    else process.env.UNISHOP_DATA_DIR = UNISHOP_DATA_DIR;
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const merchant = `merchant-${randomUUID()}`;
+  assert.equal(zibalMerchant.safeParse("zibal").success, false);
+  assert.equal(await zibalStatus(), "disabled");
+  await saveCredential("zibal", JSON.stringify({ merchant, enabled: true }));
+  assert.equal(await zibalStatus(), "requires_https");
+  process.env.APP_URL = "https://shop.example";
+  assert.equal(await zibalStatus(), "ready");
+
+  const { id, lines } = await inventory(2);
+  const shown = await quote(lines, customer.province);
+  const placed = (await createOrder({ lines, customer, shown, attempt: randomUUID(), mode: "live", provider: "zibal" })).order!;
+  const trackId = 15966442233311;
+  let callback!: URL;
+  let verifyResult = 202;
+  let inquiryStatus = -1;
+  let amount = placed.amount;
+  let orderId = placed.id;
+  const api = context.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    assert.equal(body.merchant, merchant);
+    if (url === "https://gateway.zibal.ir/v1/request") {
+      assert.equal(body.amount, shown.total * 10);
+      assert.equal(body.orderId, placed.id);
+      callback = new URL(body.callbackUrl);
+      assert.equal(callback.pathname, "/payment/zibal/return");
+      assert.notEqual(callback.searchParams.get("token"), placed.secret);
+      return Response.json({ result: 100, trackId });
+    }
+    assert.equal(body.trackId, trackId);
+    if (url === "https://gateway.zibal.ir/v1/verify") {
+      if (verifyResult === 100) return Response.json({ result: 100, status: 1, amount, orderId, refNumber: 12345 });
+      return Response.json({ result: verifyResult });
+    }
+    assert.equal(url, "https://gateway.zibal.ir/v1/inquiry");
+    return Response.json({ result: 100, status: inquiryStatus, amount, orderId, refNumber: 12345 });
+  });
+
+  const pending = await initiate(placed);
+  assert.equal(gatewayLink(pending), `https://gateway.zibal.ir/start/${trackId}`);
+  assert.ok(pending.merchant_id);
+  assert.equal(pending.merchant_id.includes(merchant), false);
+  assert.equal(await cancelOrder(pending.id), false);
+
+  callback.searchParams.set("trackId", "999");
+  assert.equal((await returnFromZibal(new Request(callback))).status, 404);
+  assert.equal(api.mock.callCount(), 1);
+  callback.searchParams.set("trackId", String(trackId));
+  callback.searchParams.set("orderId", placed.id);
+  callback.searchParams.set("success", "1");
+  const receive = () => returnFromZibal(new Request(callback));
+  // An old transaction remains verifiable with its original merchant after rotation or disabling.
+  await saveCredential("zibal", JSON.stringify({ merchant: `${merchant}-new`, enabled: false }));
+  assert.equal((await receive()).status, 303);
+  assert.equal((await order(placed.id))?.status, "pending");
+
+  verifyResult = 100;
+  amount++;
+  assert.equal((await recheck(pending)).status, "review");
+  amount = placed.amount;
+  orderId = randomUUID();
+  assert.equal((await verify(pending)).status, "review");
+  assert.equal((await product(id))?.offers[0].stock, 2);
+
+  verifyResult = 201;
+  inquiryStatus = 1;
+  orderId = placed.id;
+  const calls = api.mock.callCount();
+  for (const result of await Promise.all([receive(), receive()])) {
+    assert.equal(result.status, 303);
+    assert.equal(result.headers.get("location"), `/orders/${placed.id}?token=${placed.secret}`);
+  }
+  assert.equal(api.mock.callCount() - calls, 2);
+  assert.equal((await order(placed.id))?.status, "paid");
+  assert.equal((await order(placed.id))?.reference, "12345");
+  assert.equal((await product(id))?.offers[0].stock, 1);
 });
 
 test("استعلام پرداخت واقعی و لغو سفارش پس از پاسخ درگاه", async (context) => {
